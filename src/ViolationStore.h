@@ -38,7 +38,8 @@ struct ExcludedViolation {
 };
 
 /// Collects violations from all rules and all translation units,
-/// then prints a sorted report to the console and writes it to a .txt file.
+/// then prints a sorted plain-text report to the console and writes an HTML
+/// report to a .html file.
 /// Thread-safe for concurrent per-file analysis and incremental crash-proof reporting.
 class ViolationStore {
 public:
@@ -89,9 +90,20 @@ public:
     /// collected so far (with precedence applied on a snapshot copy) to `outputPath`.
     void writeSnapshotReport(const std::string& outputPath) const;
 
-    /// Apply precedence, sort violations, print to console, and write to `outputPath`.
+    /// Apply precedence, sort violations, print plain text to console, and write
+    /// HTML report to `outputPath`.
     /// Returns the total number of confirmed violations.
-    size_t finalize(const std::string& outputPath = "misra_output.txt");
+    size_t finalize(const std::string& outputPath = "misra_output.html");
+
+    /// Escape special HTML characters (&, <, >, ") so text renders safely in HTML.
+    static std::string escapeHtml(const std::string& text);
+
+    /// Resolve a rule ID (e.g. "MISRA-0-1-1") to its canonical rule definition
+    /// sourced from misra_definitions.txt, falling back to `ruleId` if unknown.
+    static std::string getRuleDefinition(const std::string& ruleId);
+
+    /// Normalize a rule ID for parenthesized summary display (e.g. "MISRA-0-1-1" -> "MISRA 0-1-1").
+    static std::string normalizeRuleId(const std::string& ruleId);
 
     // ── Accessors ──────────────────────────────────────────────
 
@@ -115,10 +127,21 @@ private:
     /// Apply precedence and sort on a vector of violations in place.
     static void resolvePrecedenceOnVector(std::vector<Violation>& vec);
 
-    /// Print the full report for `violations` and `excluded` to the given stream.
+    /// Print the plain-text report body for `violations` and `excluded` to the given stream.
     void printReportFor(std::ostream& os,
                         const std::vector<Violation>& violations,
                         const std::vector<ExcludedViolation>& excluded) const;
+
+    /// Wrap the plain-text report body in a complete HTML document for file output.
+    void printHtmlReportFor(std::ostream& os,
+                            const std::string& plainTextReport,
+                            const std::vector<Violation>& violations,
+                            const std::vector<ExcludedViolation>& excluded) const;
+
+    /// Resolve the display directory name used in the HTML report header.
+    std::string resolveDirectoryName(
+        const std::vector<Violation>& violations,
+        const std::vector<ExcludedViolation>& excluded) const;
 
     /// Write formatted report content atomically to `outputPath`.
     static bool writeFileAtomically(const std::string& outputPath,

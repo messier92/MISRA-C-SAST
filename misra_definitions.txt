@@ -1,0 +1,36 @@
+MISRA-0-1-1 — Unreachable Code
+MISRA-0-1-3 — Unused Variables
+MISRA-0-1-6 — Unused Assignments
+MISRA-0-1-7 — Ignored Return Values
+MISRA-0-1-8 — Side-Effect-Free Functions
+MISRA-0-1-9 — Dead Operations
+MISRA-2-10-1 — Typographically Unambiguous Identifiers
+MISRA-2-10-2 — Identifier Hiding Across Nested Scopes
+MISRA-2-10-3 — Unique `typedef` Identifiers
+MISRA-2-10-4 — Unique Class, Union, or Enum Identifiers
+MISRA-2-10-6 — Type vs. Object/Function Identifier in the Same Scope
+MISRA-3-1-1 — Header File Inclusion Without ODR Violations 
+MISRA-3-2-2 — One Definition Rule Token-Diff Detection
+MISRA-3-2-3 — Single-File Declaration of External Objects
+MISRA-3-9-1 — Token-for-Token Identical Types Across Declarations 
+MISRA-5-0-4 — Implicit Integral Conversions Changing Signedness
+MISRA-5-0-6 — Implicit Conversions Reducing Underlying Type Size
+MISRA-5-0-8 — Explicit Conversions Widening a `cvalue` Expression
+MISRA-5-2-4 — C-Style and Functional Notation Casts
+MISRA-5-3-1 — Boolean Operands for `!`, `&&`, and `||`
+MISRA-6-2-1 — Assignment Operators in Sub-Expressions
+MISRA-6-4-5 — Unconditional `throw` or `break` Terminating Switch Clauses
+MISRA-6-5-1 — Single Non-Floating Loop Counter in `for` Loops
+MISRA-6-6-5 — Single Point of Exit at the End of a Function
+MISRA-7-1-1 — Variables Not Modified Shall Be `const` Qualified
+MISRA-7-3-1 — Global Namespace Declarations
+MISRA-9-3-1 — `const` Member Functions Returning Non-`const` Pointers or References to Class Data
+MISRA-9-3-3 — Member Functions That Can Be Made `static` or `const`
+MISRA-9-5-1 — Unions Shall Not Be Used
+MISRA-15-3-5 — Class Type Exceptions Shall Be Caught by Reference
+MISRA-15-3-6 — Exception Handlers Ordered from Most-Derived to Base Class 
+MISRA-15-3-7 — Ellipsis (`catch-all`) Handler Shall Occur Last
+MISRA-15-5-1 — Class Destructors Shall Not Exit with an Exception
+MISRA-16-0-1 — `#include` Directives Preceded Only by Preprocessor Directives or Comments
+MISRA-16-0-6 — Parenthesization of Function-Like Macro Parameters
+MISRA-16-2-1 — `#define` and `#ifndef` Directives Used Only for Include Guards

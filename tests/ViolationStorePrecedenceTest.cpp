@@ -171,12 +171,12 @@ void testSingleViolationLinesUnaffected() {
     REQUIRE(store.getViolations()[3].ruleId == "MISRA-5-2-4");
 }
 
-/// 5. Regression check on report generation and misra_output.txt preservation.
+/// 5. Regression check on HTML report generation and default report file preservation.
 void testReportFormatPreserved() {
-    // Capture existing misra_output.txt content if present to ensure it is untouched.
+    // Capture existing misra_output.html content if present to ensure it is untouched.
     std::string originalContent;
     {
-        std::ifstream ifs("misra_output.txt", std::ios::binary);
+        std::ifstream ifs("misra_output.html", std::ios::binary);
         if (ifs.is_open()) {
             std::ostringstream ss;
             ss << ifs.rdbuf();
@@ -184,18 +184,18 @@ void testReportFormatPreserved() {
         }
     }
 
-    const std::string tempReportPath = "temp_precedence_test_report.txt";
+    const std::string tempReportPath = "temp_precedence_test_report.html";
     {
-        ViolationStore store("");
+        ViolationStore store("C:\\repo\\my_project");
         store.registerRule("MISRA-0-1-6");
         store.registerRule("MISRA-5-2-4");
-        store.setScannedFiles({"sample.cpp"});
+        store.setScannedFiles({"C:\\repo\\my_project\\sample.cpp"});
         store.setReportTag("2026-10-27 00:00:00");
 
         // Same line flagged by both MISRA-0-1-6 and MISRA-5-2-4.
-        store.addViolation(makeViolation("sample.cpp", 52, 2, "MISRA-0-1-6",
+        store.addViolation(makeViolation("C:\\repo\\my_project\\sample.cpp", 52, 2, "MISRA-0-1-6",
                                          "Unused init", "Base* obj2 = (Base*)(&obj);"));
-        store.addViolation(makeViolation("sample.cpp", 52, 15, "MISRA-5-2-4",
+        store.addViolation(makeViolation("C:\\repo\\my_project\\sample.cpp", 52, 15, "MISRA-5-2-4",
                                          "C-style cast", "Base* obj2 = (Base*)(&obj);"));
 
         size_t total = store.finalize(tempReportPath);
@@ -209,17 +209,26 @@ void testReportFormatPreserved() {
         reportIn.close();
         std::remove(tempReportPath.c_str());
 
+        REQUIRE(reportText.find("<!DOCTYPE html>") != std::string::npos);
+        REQUIRE(reportText.find("<meta charset=\"UTF-8\">") != std::string::npos);
+        REQUIRE(reportText.find("<h1>Static Analysis for my_project</h1>") != std::string::npos);
+        REQUIRE(reportText.find("<p>Total: 1 violations, 0 excluded findings</p>") != std::string::npos);
+        REQUIRE(reportText.find("<pre>") != std::string::npos);
+        REQUIRE(reportText.find("</pre>") != std::string::npos);
+        REQUIRE(reportText.find("[1] MISRA C++ 2008 (MISRA2008)") != std::string::npos);
+        REQUIRE(reportText.find("[0] Unused Assignments (MISRA 0-1-6)") != std::string::npos);
+        REQUIRE(reportText.find("[1] C-Style and Functional Notation Casts (MISRA 5-2-4)") != std::string::npos);
         REQUIRE(reportText.find("Violations (1):") != std::string::npos);
-        REQUIRE(reportText.find("sample.cpp:52:15  [MISRA-5-2-4]  C-style cast") != std::string::npos);
-        REQUIRE(reportText.find("Summary by rule:") != std::string::npos);
-        REQUIRE(reportText.find("MISRA-0-1-6         0 violations") != std::string::npos);
-        REQUIRE(reportText.find("MISRA-5-2-4         1 violation") != std::string::npos);
+        REQUIRE(reportText.find("C:\\repo\\my_project\\sample.cpp\n52: C-style cast [MISRA-5-2-4]") != std::string::npos);
+        // Source snippet lines and column numbers MUST be removed:
+        REQUIRE(reportText.find("Base* obj2") == std::string::npos);
+        REQUIRE(reportText.find(":52:15") == std::string::npos);
         REQUIRE(reportText.find("Total: 1 violation") != std::string::npos);
     }
 
-    // Verify misra_output.txt was not modified.
+    // Verify misra_output.html was not modified.
     if (!originalContent.empty()) {
-        std::ifstream ifs("misra_output.txt", std::ios::binary);
+        std::ifstream ifs("misra_output.html", std::ios::binary);
         REQUIRE(ifs.is_open());
         std::ostringstream ss;
         ss << ifs.rdbuf();
@@ -285,15 +294,15 @@ void testSourceLocationAndExternalDirectoryFiltering() {
     REQUIRE(!filter.isProjectFile("C:\\repo\\vcpkg_installed\\x64-windows\\include\\zlib.h"));
 }
 
-/// 8. Test crash-proof incremental snapshot report generation and failure logging.
+/// 8. Test crash-proof incremental snapshot HTML report generation and failure logging.
 void testIncrementalSnapshotAndFailureReporting() {
-    ViolationStore store;
+    ViolationStore store("C:\\repo\\snapshot_proj");
     store.setReportTag("2026-11-03 12:00:00");
-    store.setScannedFiles({"alpha.cpp", "beta.cpp"});
+    store.setScannedFiles({"C:\\repo\\snapshot_proj\\alpha.cpp", "C:\\repo\\snapshot_proj\\beta.cpp"});
     store.registerRule("MISRA-5-2-4");
     store.registerRule("MISRA-0-1-6");
 
-    const std::string snapshotPath = "temp_snapshot_test_report.txt";
+    const std::string snapshotPath = "temp_snapshot_test_report.html";
 
     // Write initial empty snapshot before any file completes.
     store.writeSnapshotReport(snapshotPath);
@@ -302,13 +311,18 @@ void testIncrementalSnapshotAndFailureReporting() {
         REQUIRE(ifs.is_open());
         std::ostringstream ss;
         ss << ifs.rdbuf();
-        REQUIRE(ss.str().find("No violations found.") != std::string::npos);
+        std::string initHtml = ss.str();
+        REQUIRE(initHtml.find("<!DOCTYPE html>") != std::string::npos);
+        REQUIRE(initHtml.find("<meta charset=\"UTF-8\">") != std::string::npos);
+        REQUIRE(initHtml.find("<h1>Static Analysis for snapshot_proj</h1>") != std::string::npos);
+        REQUIRE(initHtml.find("<p>Total: 0 violations, 0 excluded findings</p>") != std::string::npos);
+        REQUIRE(initHtml.find("No violations found.") != std::string::npos);
     }
 
     // Add conflicting violations on line 10 and record a timeout failure on beta.cpp.
-    store.addViolation(makeViolation("alpha.cpp", 10, 5, "MISRA-0-1-6", "Unused value"));
-    store.addViolation(makeViolation("alpha.cpp", 10, 9, "MISRA-5-2-4", "C-style cast"));
-    store.recordFileFailure("beta.cpp", "Timed out after 60s");
+    store.addViolation(makeViolation("C:\\repo\\snapshot_proj\\alpha.cpp", 10, 5, "MISRA-0-1-6", "Unused value"));
+    store.addViolation(makeViolation("C:\\repo\\snapshot_proj\\alpha.cpp", 10, 9, "MISRA-5-2-4", "C-style cast"));
+    store.recordFileFailure("C:\\repo\\snapshot_proj\\beta.cpp", "Timed out after 60s");
 
     // Write incremental snapshot and verify precedence was applied on the snapshot
     // while live violations in the store are still preserved for subsequent TUs.
@@ -322,9 +336,23 @@ void testIncrementalSnapshotAndFailureReporting() {
         std::ostringstream ss;
         ss << ifs.rdbuf();
         std::string content = ss.str();
-        REQUIRE(content.find("Failed / Timed-out files (1):") != std::string::npos);
+        REQUIRE(content.find("<!DOCTYPE html>") != std::string::npos);
+        REQUIRE(content.find("<p>Total: 1 violations, 0 excluded findings</p>") != std::string::npos);
+        size_t failedPos = content.find("Failed / Timed-out files (1):");
+        size_t summaryPos = content.find("[1] MISRA C++ 2008 (MISRA2008)");
+        size_t rule016Pos = content.find("[0] Unused Assignments (MISRA 0-1-6)");
+        size_t rule524Pos = content.find("[1] C-Style and Functional Notation Casts (MISRA 5-2-4)");
+        size_t confirmedPos = content.find("Confirmed Findings — Violations (1):");
+        REQUIRE(failedPos != std::string::npos);
+        REQUIRE(summaryPos != std::string::npos);
+        REQUIRE(rule016Pos != std::string::npos);
+        REQUIRE(rule524Pos != std::string::npos);
+        REQUIRE(confirmedPos != std::string::npos);
+        // Summary section MUST appear after Failed / Timed-out files and before Confirmed Findings:
+        REQUIRE(failedPos < summaryPos);
+        REQUIRE(summaryPos < rule016Pos);
+        REQUIRE(rule524Pos < confirmedPos);
         REQUIRE(content.find("Timed out after 60s") != std::string::npos);
-        REQUIRE(content.find("Violations (1):") != std::string::npos);
         REQUIRE(content.find("[MISRA-5-2-4]") != std::string::npos);
     }
 
@@ -344,7 +372,7 @@ void testQtFalsePositiveExclusionsAndAuditableReport() {
 
     fs::path headerPath = tempDir / "Controller.h";
     fs::path cppPath    = tempDir / "Controller.cpp";
-    fs::path reportPath = tempDir / "qt_audit_report.txt";
+    fs::path reportPath = tempDir / "qt_audit_report.html";
 
     {
         std::ofstream hOut(headerPath);
@@ -458,19 +486,260 @@ void testQtFalsePositiveExclusionsAndAuditableReport() {
     std::string reportText = ss.str();
     ifs.close();
 
-    // Verify two-section report structure and auditable justifications with rule numbers:
+    // Verify HTML structure, header, summary line, and file-grouped two-section report body:
+    REQUIRE(reportText.find("<!DOCTYPE html>") != std::string::npos);
+    REQUIRE(reportText.find("<meta charset=\"UTF-8\">") != std::string::npos);
+    REQUIRE(reportText.find("<h1>Static Analysis for misra_qt_fp_unit_test</h1>") != std::string::npos);
+    REQUIRE(reportText.find("<p>Total: 6 violations, 4 excluded findings</p>") != std::string::npos);
     REQUIRE(reportText.find("Confirmed Findings — Violations (6):") != std::string::npos);
     REQUIRE(reportText.find("Excluded Findings (4):") != std::string::npos);
-    REQUIRE(reportText.find("Exclusion Justification [MISRA-0-1-3]:") != std::string::npos);
-    REQUIRE(reportText.find("Exclusion Justification [MISRA-0-1-6]:") != std::string::npos);
-    REQUIRE(reportText.find("Exclusion Justification [MISRA-5-3-1]:") != std::string::npos);
-    REQUIRE(reportText.find("[MISRA-7-1-1]") != std::string::npos);
-    REQUIRE(reportText.find("[MISRA-6-6-5]") != std::string::npos);
-    REQUIRE(reportText.find("[MISRA-7-3-1]") != std::string::npos);
-    REQUIRE(reportText.find("[MISRA-2-10-1]") != std::string::npos);
-    REQUIRE(reportText.find("[MISRA-0-1-7]") != std::string::npos);
+    // Exclusion Justification prefix and source snippet lines must be removed:
+    REQUIRE(reportText.find("Exclusion Justification") == std::string::npos);
+    REQUIRE(reportText.find("Excluded under ") == std::string::npos);
+    REQUIRE(reportText.find("    | ") == std::string::npos);
+    // Verify file-grouped Confirmed Findings format (<line>: <message> [<rule-id>]):
+    REQUIRE(reportText.find("2: Variable 'globalCounter' is declared in the global namespace [MISRA-7-3-1]") != std::string::npos);
+    REQUIRE(reportText.find("7: Variable 'localFlag' is not modified and shall be const qualified [MISRA-7-1-1]") != std::string::npos);
+    REQUIRE(reportText.find("9: Function 'onAction' has multiple return statements [MISRA-6-6-5]") != std::string::npos);
+    REQUIRE(reportText.find("11: Identifier 'dataO1' is typographically ambiguous with 'data0l' [MISRA-2-10-1]") != std::string::npos);
+    REQUIRE(reportText.find("13: Return value of non-void function call is ignored. [MISRA-0-1-7]") != std::string::npos);
+    REQUIRE(reportText.find("13: Member variable 'm_trulyUnused' is declared but never read or written. [MISRA-0-1-3]") != std::string::npos);
+    // Verify file-grouped Excluded Findings format (<line>: <finding description> <justification summary> [<rule-id>]):
+    REQUIRE(reportText.find("7: Operand of logical '!' operator does not have type bool Operand of logical '!' on Qt idiom (isEmpty(...)) is guaranteed by the Qt API to convert to bool. [MISRA-5-3-1]") != std::string::npos);
+    REQUIRE(reportText.find("8: Variable 'statusChanged' is declared or defined but never used. Qt signal emission — 'emit statusChanged(...)' is a Qt macro that triggers a signal, not a variable use. [MISRA-0-1-3]") != std::string::npos);
+    REQUIRE(reportText.find("12: Variable 'countUpdated' is initialized with a value that is never subsequently used. Qt signal emission — 'emit countUpdated(...)' is a Qt macro that triggers a signal, not a variable use. [MISRA-0-1-6]") != std::string::npos);
+    REQUIRE(reportText.find("12: Member variable 'm_usedInSlot' is declared but never read or written. Member variable 'm_usedInSlot' of Q_OBJECT derived class was verified to be used in Controller.cpp:6 (inside a slot, method, or QObject macro). [MISRA-0-1-3]") != std::string::npos);
 
     fs::remove_all(tempDir, ec);
+}
+
+/// 10. Test HTML report structure, special character escaping, console plain-text
+///     output preservation, and browser-valid document structure.
+void testHtmlReportStructureAndEscaping() {
+    namespace fs = std::filesystem;
+    fs::path tempDir = fs::temp_directory_path() / "FlightControlSystem";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+
+    fs::path srcFile = tempDir / "nav.cpp";
+    fs::path htmlOut = tempDir / "misra_output.html";
+
+    ViolationStore store(tempDir.string());
+    store.setReportTag("2026-11-30 19:00:00");
+    store.setScannedFiles({srcFile.string()});
+    store.registerRule("MISRA-5-0-4");
+    store.registerRule("MISRA-7-3-1");
+
+    // Violation containing '<', '>', '&', and '"' in both message and source line.
+    store.addViolation(makeViolation(
+        srcFile.string(), 42, 8, "MISRA-5-0-4",
+        "Implicit conversion in template<T> & expression \"a < b && c > d\"",
+        "if (vec<int>.size() < limit && (flags & 0x01) > 0) { log(\"warn\"); }"));
+
+    // Excluded finding containing special characters.
+    store.addExcludedViolation(
+        makeViolation(srcFile.string(), 50, 9, "MISRA-5-3-1",
+                      "Operand of logical '!' operator does not have type bool [MISRA-5-3-1]",
+                      "if (!str.isEmpty() && count > 0) {"),
+        "Excluded under MISRA-5-3-1: Qt idiom <QString::isEmpty()> & \"bool\" conversion.");
+
+    // Capture console stdout during finalize() to verify console output stays plain text.
+    std::ostringstream capturedCout;
+    std::streambuf* oldCoutBuf = std::cout.rdbuf(capturedCout.rdbuf());
+    size_t total = store.finalize(htmlOut.string());
+    std::cout.rdbuf(oldCoutBuf);
+
+    REQUIRE(total == 1);
+    std::string consoleText = capturedCout.str();
+
+    // Console output MUST remain plain text (not HTML).
+    REQUIRE(consoleText.find("<!DOCTYPE html>") == std::string::npos);
+    REQUIRE(consoleText.find("<pre>") == std::string::npos);
+    REQUIRE(consoleText.find("42: Implicit conversion in template<T> & expression \"a < b && c > d\" [MISRA-5-0-4]") != std::string::npos);
+    REQUIRE(consoleText.find("50: Operand of logical '!' operator does not have type bool Qt idiom <QString::isEmpty()> & \"bool\" conversion. [MISRA-5-3-1]") != std::string::npos);
+    REQUIRE(consoleText.find("Exclusion Justification") == std::string::npos);
+    REQUIRE(consoleText.find("    | ") == std::string::npos);
+
+    // Read generated HTML file.
+    std::ifstream ifs(htmlOut);
+    REQUIRE(ifs.is_open());
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    std::string html = ss.str();
+    ifs.close();
+
+    // 1. Valid HTML document structure for browser rendering:
+    REQUIRE(html.find("<!DOCTYPE html>") == 0);
+    REQUIRE(html.find("<html lang=\"en\">") != std::string::npos);
+    REQUIRE(html.find("<meta charset=\"UTF-8\">") != std::string::npos);
+    REQUIRE(html.find("<title>Static Analysis for FlightControlSystem</title>") != std::string::npos);
+    REQUIRE(html.find("</html>") != std::string::npos);
+
+    // 2. Top-level header and summary line immediately below it:
+    size_t h1Pos = html.find("<h1>Static Analysis for FlightControlSystem</h1>");
+    size_t totalPos = html.find("<p>Total: 1 violations, 1 excluded findings</p>");
+    size_t preStart = html.find("<pre>");
+    size_t preEnd = html.find("</pre>");
+    REQUIRE(h1Pos != std::string::npos);
+    REQUIRE(totalPos != std::string::npos);
+    REQUIRE(preStart != std::string::npos);
+    REQUIRE(preEnd != std::string::npos);
+    REQUIRE(h1Pos < totalPos);
+    REQUIRE(totalPos < preStart);
+    REQUIRE(preStart < preEnd);
+
+    // 3. Special characters inside <pre> are properly escaped:
+    std::string preBody = html.substr(preStart + 5, preEnd - (preStart + 5));
+    REQUIRE(preBody.find("42: Implicit conversion in template&lt;T&gt; &amp; expression &quot;a &lt; b &amp;&amp; c &gt; d&quot; [MISRA-5-0-4]") != std::string::npos);
+    REQUIRE(preBody.find("50: Operand of logical '!' operator does not have type bool Qt idiom &lt;QString::isEmpty()&gt; &amp; &quot;bool&quot; conversion. [MISRA-5-3-1]") != std::string::npos);
+    // Ensure no raw unescaped '<' or '>' exists inside the <pre> content.
+    REQUIRE(preBody.find('<') == std::string::npos);
+    REQUIRE(preBody.find('>') == std::string::npos);
+
+    // 4. Legacy report formatting and new summary section placement/format inside <pre>:
+    REQUIRE(preBody.find("================================================================") != std::string::npos);
+    REQUIRE(preBody.find("  MISRA C++:2008 Static Analysis Report") != std::string::npos);
+    size_t scannedPos = preBody.find("Scanned files (1):");
+    size_t summaryHdrPos = preBody.find("[1] MISRA C++ 2008 (MISRA2008)");
+    size_t rule504SummaryPos = preBody.find("[1] Implicit Integral Conversions Changing Signedness (MISRA 5-0-4)");
+    size_t rule731SummaryPos = preBody.find("[0] Global Namespace Declarations (MISRA 7-3-1)");
+    size_t confirmedHdrPos = preBody.find("Confirmed Findings — Violations (1):");
+    size_t excludedHdrPos = preBody.find("Excluded Findings (1):");
+    size_t excludedSummaryPos = preBody.find("Excluded summary by rule:");
+    REQUIRE(scannedPos != std::string::npos);
+    REQUIRE(summaryHdrPos != std::string::npos);
+    REQUIRE(rule504SummaryPos != std::string::npos);
+    REQUIRE(rule731SummaryPos != std::string::npos);
+    REQUIRE(confirmedHdrPos != std::string::npos);
+    REQUIRE(excludedHdrPos != std::string::npos);
+    REQUIRE(excludedSummaryPos != std::string::npos);
+    REQUIRE(scannedPos < summaryHdrPos);
+    REQUIRE(summaryHdrPos < rule504SummaryPos);
+    REQUIRE(rule731SummaryPos < confirmedHdrPos);
+    REQUIRE(confirmedHdrPos < excludedHdrPos);
+    REQUIRE(excludedHdrPos < excludedSummaryPos);
+    REQUIRE(preBody.find("  Total: 1 violation (1 excluded finding)") != std::string::npos);
+
+    // 5. Verify unknown rule ID fallback in summary section and static lookup table:
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA-0-1-1") == "Unreachable Code");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA-16-2-1") ==
+            "`#define` and `#ifndef` Directives Used Only for Include Guards");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA-99-9-9") == "MISRA-99-9-9");
+    REQUIRE(ViolationStore::getRuleDefinition("CUSTOM-RULE-42") == "CUSTOM-RULE-42");
+
+    {
+        ViolationStore unknownStore(tempDir.string());
+        unknownStore.registerRule("MISRA-99-9-9");
+        unknownStore.addViolation(makeViolation(
+            srcFile.string(), 10, 1, "CUSTOM-RULE-42", "Custom finding", "int c = 0;"));
+        fs::path unknownOut = tempDir / "unknown_rule_report.html";
+        std::ostringstream dummyCout;
+        std::streambuf* prevBuf = std::cout.rdbuf(dummyCout.rdbuf());
+        unknownStore.finalize(unknownOut.string());
+        std::cout.rdbuf(prevBuf);
+
+        std::string unknownReport = dummyCout.str();
+        REQUIRE(unknownReport.find("[1] MISRA C++ 2008 (MISRA2008)") != std::string::npos);
+        REQUIRE(unknownReport.find("[0] MISRA-99-9-9 (MISRA 99-9-9)") != std::string::npos);
+        REQUIRE(unknownReport.find("[1] CUSTOM-RULE-42 (CUSTOM-RULE-42)") != std::string::npos);
+    }
+
+    fs::remove_all(tempDir, ec);
+}
+
+/// 11. Test file-grouped Confirmed Findings and Excluded Findings presentation:
+///     - Paths differing only by slash direction or case belong to the same group
+///     - File path header is printed once per group
+///     - Rule identifier appears exactly once per finding line
+///     - Column numbers, source snippets, and Exclusion Justification prefixes are omitted
+void testFileGroupedFindingsPresentation() {
+    ViolationStore store("C:\\repo");
+    store.registerRule("MISRA-7-3-1");
+    store.registerRule("MISRA-6-6-5");
+    store.registerRule("MISRA-0-1-3");
+    store.registerRule("MISRA-5-3-1");
+
+    // Add confirmed findings with path variations (slash direction and case) for the same file,
+    // and messages with and without embedded [MISRA-...] tags:
+    store.addViolation(makeViolation(
+        "C:\\repo\\src\\Engine.cpp", 10, 4, "MISRA-7-3-1",
+        "Function 'noEffect' is declared in global namespace [MISRA-7-3-1]",
+        "void noEffect();"));
+    store.addViolation(makeViolation(
+        "c:/repo/src/engine.cpp", 25, 9, "MISRA-6-6-5",
+        "Function 'run' has multiple return statements [MISRA-6-6-5]",
+        "return;"));
+    store.addViolation(makeViolation(
+        "C:\\repo\\include\\Engine.h", 14, 5, "MISRA-0-1-3",
+        "Member variable 'm_unused' is declared but never read or written.",
+        "int m_unused;"));
+
+    // Add excluded findings with path variations for the same file:
+    store.addExcludedViolation(
+        makeViolation("C:\\repo\\include\\Engine.h", 28, 5, "MISRA-0-1-3",
+                      "Member variable 'm_active' is declared but never read or written",
+                      "int m_active;"),
+        "Excluded under MISRA-0-1-3: Member variable 'm_active' of Q_OBJECT derived class was verified to be used in Engine.cpp:40.");
+    store.addExcludedViolation(
+        makeViolation("c:/repo/include/engine.h", 35, 9, "MISRA-5-3-1",
+                      "Operand of logical '!' operator does not have type bool [MISRA-5-3-1]",
+                      "if (!name.isEmpty())"),
+        "-> Exclusion Justification [MISRA-5-3-1]: Excluded under MISRA-5-3-1: Qt API method converts to bool.");
+
+    std::ostringstream capturedCout;
+    std::streambuf* oldBuf = std::cout.rdbuf(capturedCout.rdbuf());
+    const std::string tempPath = "temp_grouped_findings_test.html";
+    size_t total = store.finalize(tempPath);
+    std::cout.rdbuf(oldBuf);
+    std::remove(tempPath.c_str());
+
+    REQUIRE(total == 3);
+    std::string report = capturedCout.str();
+
+    // Extract Confirmed Findings section and Excluded Findings section.
+    size_t confirmedStart = report.find("Confirmed Findings — Violations (3):");
+    size_t excludedStart  = report.find("Excluded Findings (2):");
+    size_t excludedSumPos = report.find("Excluded summary by rule:");
+    REQUIRE(confirmedStart != std::string::npos);
+    REQUIRE(excludedStart != std::string::npos);
+    REQUIRE(excludedSumPos != std::string::npos);
+
+    std::string confirmedSec = report.substr(confirmedStart, excludedStart - confirmedStart);
+    std::string excludedSec  = report.substr(excludedStart, excludedSumPos - excludedStart);
+
+    // 1. In Confirmed Findings, Engine.cpp must appear only ONCE as a group header,
+    //    followed by both line 10 and line 25 findings:
+    size_t firstEngineCpp = confirmedSec.find("C:\\repo\\src\\Engine.cpp\n");
+    REQUIRE(firstEngineCpp != std::string::npos);
+    REQUIRE(confirmedSec.find("C:\\repo\\src\\Engine.cpp\n", firstEngineCpp + 1) == std::string::npos);
+    REQUIRE(confirmedSec.find(
+        "C:\\repo\\src\\Engine.cpp\n"
+        "10: Function 'noEffect' is declared in global namespace [MISRA-7-3-1]\n"
+        "25: Function 'run' has multiple return statements [MISRA-6-6-5]\n") != std::string::npos);
+    REQUIRE(confirmedSec.find(
+        "C:\\repo\\include\\Engine.h\n"
+        "14: Member variable 'm_unused' is declared but never read or written. [MISRA-0-1-3]\n") != std::string::npos);
+
+    // 2. Verify [MISRA-7-3-1] appears exactly once in Confirmed Findings:
+    size_t first731 = confirmedSec.find("[MISRA-7-3-1]");
+    REQUIRE(first731 != std::string::npos);
+    REQUIRE(confirmedSec.find("[MISRA-7-3-1]", first731 + 1) == std::string::npos);
+
+    // 3. In Excluded Findings, Engine.h must appear only ONCE as a group header,
+    //    followed by both line 28 and line 35 findings:
+    size_t firstEngineH = excludedSec.find("C:\\repo\\include\\Engine.h\n");
+    REQUIRE(firstEngineH != std::string::npos);
+    REQUIRE(excludedSec.find("C:\\repo\\include\\Engine.h\n", firstEngineH + 1) == std::string::npos);
+    REQUIRE(excludedSec.find(
+        "C:\\repo\\include\\Engine.h\n"
+        "28: Member variable 'm_active' is declared but never read or written Member variable 'm_active' of Q_OBJECT derived class was verified to be used in Engine.cpp:40. [MISRA-0-1-3]\n"
+        "35: Operand of logical '!' operator does not have type bool Qt API method converts to bool. [MISRA-5-3-1]\n") != std::string::npos);
+
+    // 4. Verify [MISRA-5-3-1] appears exactly once in Excluded Findings:
+    size_t first531 = excludedSec.find("[MISRA-5-3-1]");
+    REQUIRE(first531 != std::string::npos);
+    REQUIRE(excludedSec.find("[MISRA-5-3-1]", first531 + 1) == std::string::npos);
 }
 
 } // namespace
@@ -485,6 +754,8 @@ int main() {
     testSourceLocationAndExternalDirectoryFiltering();
     testIncrementalSnapshotAndFailureReporting();
     testQtFalsePositiveExclusionsAndAuditableReport();
+    testHtmlReportStructureAndEscaping();
+    testFileGroupedFindingsPresentation();
 
     std::cout << "All ViolationStore precedence tests passed successfully.\n";
     return 0;

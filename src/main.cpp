@@ -11,7 +11,7 @@
 ///   5. Incrementally writes a crash-proof report after each file and on
 ///      signals / abnormal termination.
 ///   6. Evaluates project-level rules from the GlobalSymbolDatabase.
-///   7. Prints the final report to the console and to misra_output.txt.
+///   7. Prints the final report to the console and to misra_output.html.
 ///
 
 #include "GlobalSymbolDatabase.h"
@@ -107,9 +107,9 @@ static llvm::cl::opt<std::string> ProjectRoot(
 
 static llvm::cl::opt<std::string> OutputFile(
     "output",
-    llvm::cl::desc("Output report file path (default: misra_output.txt)"),
+    llvm::cl::desc("Output report file path (default: misra_output.html)"),
     llvm::cl::value_desc("file"),
-    llvm::cl::init("misra_output.txt"),
+    llvm::cl::init("misra_output.html"),
     llvm::cl::cat(MisraCategory));
 
 static llvm::cl::opt<unsigned> JobsOpt(

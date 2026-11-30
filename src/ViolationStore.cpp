@@ -1033,6 +1033,151 @@ void ViolationStore::applyPrecedence() {
 
 // ── Report generation ──────────────────────────────────────────
 
+std::string ViolationStore::getRuleDefinition(const std::string& ruleId) {
+    // Canonical compile-time/static lookup table sourced from misra_definitions.txt.
+    static const std::unordered_map<std::string, std::string> kRuleDefinitions = {
+        {"MISRA-0-1-1",  "Unreachable Code"},
+        {"MISRA-0-1-3",  "Unused Variables"},
+        {"MISRA-0-1-6",  "Unused Assignments"},
+        {"MISRA-0-1-7",  "Ignored Return Values"},
+        {"MISRA-0-1-8",  "Side-Effect-Free Functions"},
+        {"MISRA-0-1-9",  "Dead Operations"},
+        {"MISRA-2-10-1", "Typographically Unambiguous Identifiers"},
+        {"MISRA-2-10-2", "Identifier Hiding Across Nested Scopes"},
+        {"MISRA-2-10-3", "Unique `typedef` Identifiers"},
+        {"MISRA-2-10-4", "Unique Class, Union, or Enum Identifiers"},
+        {"MISRA-2-10-6", "Type vs. Object/Function Identifier in the Same Scope"},
+        {"MISRA-3-1-1",  "Header File Inclusion Without ODR Violations"},
+        {"MISRA-3-2-2",  "One Definition Rule Token-Diff Detection"},
+        {"MISRA-3-2-3",  "Single-File Declaration of External Objects"},
+        {"MISRA-3-9-1",  "Token-for-Token Identical Types Across Declarations"},
+        {"MISRA-5-0-4",  "Implicit Integral Conversions Changing Signedness"},
+        {"MISRA-5-0-6",  "Implicit Conversions Reducing Underlying Type Size"},
+        {"MISRA-5-0-8",  "Explicit Conversions Widening a `cvalue` Expression"},
+        {"MISRA-5-2-4",  "C-Style and Functional Notation Casts"},
+        {"MISRA-5-3-1",  "Boolean Operands for `!`, `&&`, and `||`"},
+        {"MISRA-6-2-1",  "Assignment Operators in Sub-Expressions"},
+        {"MISRA-6-4-5",  "Unconditional `throw` or `break` Terminating Switch Clauses"},
+        {"MISRA-6-5-1",  "Single Non-Floating Loop Counter in `for` Loops"},
+        {"MISRA-6-6-5",  "Single Point of Exit at the End of a Function"},
+        {"MISRA-7-1-1",  "Variables Not Modified Shall Be `const` Qualified"},
+        {"MISRA-7-3-1",  "Global Namespace Declarations"},
+        {"MISRA-9-3-1",  "`const` Member Functions Returning Non-`const` Pointers or References to Class Data"},
+        {"MISRA-9-3-3",  "Member Functions That Can Be Made `static` or `const`"},
+        {"MISRA-9-5-1",  "Unions Shall Not Be Used"},
+        {"MISRA-15-3-5", "Class Type Exceptions Shall Be Caught by Reference"},
+        {"MISRA-15-3-6", "Exception Handlers Ordered from Most-Derived to Base Class"},
+        {"MISRA-15-3-7", "Ellipsis (`catch-all`) Handler Shall Occur Last"},
+        {"MISRA-15-5-1", "Class Destructors Shall Not Exit with an Exception"},
+        {"MISRA-16-0-1", "`#include` Directives Preceded Only by Preprocessor Directives or Comments"},
+        {"MISRA-16-0-6", "Parenthesization of Function-Like Macro Parameters"},
+        {"MISRA-16-2-1", "`#define` and `#ifndef` Directives Used Only for Include Guards"}
+    };
+
+    std::string lookupKey = ruleId;
+    if (lookupKey.rfind("MISRA ", 0) == 0) {
+        lookupKey = "MISRA-" + lookupKey.substr(6);
+    }
+    auto it = kRuleDefinitions.find(lookupKey);
+    if (it != kRuleDefinitions.end()) {
+        return it->second;
+    }
+    return ruleId;
+}
+
+std::string ViolationStore::normalizeRuleId(const std::string& ruleId) {
+    if (ruleId.rfind("MISRA-", 0) == 0) {
+        return "MISRA " + ruleId.substr(6);
+    }
+    return ruleId;
+}
+
+namespace {
+
+std::string trimWhitespace(const std::string& s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+/// Remove embedded or trailing `[MISRA-...]` / `[<ruleId>]` tags from `text`
+/// so that appending ` [<ruleId>]` at the end of a finding line produces
+/// exactly one rule identifier tag.
+std::string stripEmbeddedRuleTags(const std::string& text, const std::string& ruleId) {
+    std::string out = text;
+
+    auto eraseAllSubstr = [&](const std::string& needle) {
+        if (needle.empty()) return;
+        size_t pos = 0;
+        while ((pos = out.find(needle, pos)) != std::string::npos) {
+            out.erase(pos, needle.size());
+        }
+    };
+
+    if (!ruleId.empty()) {
+        eraseAllSubstr("[" + ruleId + "]");
+        eraseAllSubstr("[" + ViolationStore::normalizeRuleId(ruleId) + "]");
+    }
+
+    // Also strip any generic `[MISRA-...]` or `[MISRA ...]` tag.
+    size_t pos = 0;
+    while ((pos = out.find("[MISRA", pos)) != std::string::npos) {
+        size_t closePos = out.find(']', pos + 6);
+        if (closePos != std::string::npos && closePos - pos <= 24) {
+            out.erase(pos, closePos - pos + 1);
+        } else {
+            pos += 6;
+        }
+    }
+
+    return trimWhitespace(out);
+}
+
+/// Strip prefixes such as `-> Exclusion Justification [MISRA-...]:`,
+/// `Exclusion Justification:`, `Exclude Justification:`, and
+/// `Excluded under MISRA-...:` from `rawJust`, plus any embedded `[MISRA-...]`
+/// tags, returning only the meaningful justification summary.
+std::string cleanJustificationText(const std::string& rawJust, const std::string& ruleId) {
+    std::string s = trimWhitespace(rawJust);
+
+    if (s.rfind("->", 0) == 0) {
+        s = trimWhitespace(s.substr(2));
+    } else if (s.rfind("-&gt;", 0) == 0) {
+        s = trimWhitespace(s.substr(5));
+    }
+
+    auto startsWithIgnoreCase = [](const std::string& str, const std::string& prefix) -> bool {
+        if (str.size() < prefix.size()) return false;
+        for (size_t i = 0; i < prefix.size(); ++i) {
+            if (std::tolower(static_cast<unsigned char>(str[i])) !=
+                std::tolower(static_cast<unsigned char>(prefix[i]))) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (startsWithIgnoreCase(s, "Exclusion Justification") ||
+        startsWithIgnoreCase(s, "Exclude Justification")) {
+        size_t colonPos = s.find(':');
+        if (colonPos != std::string::npos) {
+            s = trimWhitespace(s.substr(colonPos + 1));
+        }
+    }
+
+    if (startsWithIgnoreCase(s, "Excluded under ")) {
+        size_t colonPos = s.find(':');
+        if (colonPos != std::string::npos) {
+            s = trimWhitespace(s.substr(colonPos + 1));
+        }
+    }
+
+    return stripEmbeddedRuleTags(s, ruleId);
+}
+
+} // namespace
+
 void ViolationStore::printReportFor(
     std::ostream& os,
     const std::vector<Violation>& violations,
@@ -1063,42 +1208,7 @@ void ViolationStore::printReportFor(
         os << "\n";
     }
 
-    // Section 1: Confirmed Findings (already sorted).
-    if (violations.empty()) {
-        os << "Confirmed Findings: No violations found.\n\n";
-    } else {
-        os << "Confirmed Findings — Violations (" << violations.size() << "):\n";
-        os << std::string(72, '-') << "\n";
-        for (const auto& v : violations) {
-            os << v.file << ":" << v.line << ":" << v.col
-               << "  [" << v.ruleId << "]  " << v.message << "\n";
-            if (!v.sourceLine.empty()) {
-                os << "    | " << v.sourceLine << "\n";
-            }
-        }
-        os << std::string(72, '-') << "\n\n";
-    }
-
-    // Section 2: Excluded Findings (with rule number and justification for auditability).
-    os << "Excluded Findings (" << excluded.size() << "):\n";
-    os << std::string(72, '-') << "\n";
-    if (excluded.empty()) {
-        os << "  None.\n";
-    } else {
-        for (const auto& ex : excluded) {
-            const auto& v = ex.violation;
-            os << v.file << ":" << v.line << ":" << v.col
-               << "  [" << v.ruleId << "]  " << v.message << "\n";
-            if (!v.sourceLine.empty()) {
-                os << "    | " << v.sourceLine << "\n";
-            }
-            os << "    -> Exclusion Justification [" << v.ruleId << "]: "
-               << ex.justification << "\n";
-        }
-    }
-    os << std::string(72, '-') << "\n\n";
-
-    // Per-rule summary.
+    // Per-rule summary (placed after Failed / Timed-out files and before Confirmed Findings).
     // Count confirmed violations per rule (including registered rules with 0 hits).
     std::map<std::string, size_t> counts;
     for (const auto& ruleId : registeredRules_) {
@@ -1108,11 +1218,89 @@ void ViolationStore::printReportFor(
         counts[v.ruleId]++;
     }
 
-    os << "Summary by rule:\n";
+    os << "[" << violations.size() << "] MISRA C++ 2008 (MISRA2008)\n";
     for (const auto& [ruleId, count] : counts) {
-        os << "  " << std::left << std::setw(20) << ruleId
-           << count << " violation" << (count == 1 ? "" : "s") << "\n";
+        os << "[" << count << "] " << getRuleDefinition(ruleId)
+           << " (" << normalizeRuleId(ruleId) << ")\n";
     }
+    os << "\n";
+
+    // Section 1: Confirmed Findings (grouped by normalized file path).
+    if (violations.empty()) {
+        os << "Confirmed Findings: No violations found.\n\n";
+    } else {
+        os << "Confirmed Findings — Violations (" << violations.size() << "):\n";
+        os << std::string(72, '-') << "\n";
+
+        struct ConfirmedFileGroup {
+            std::string displayPath;
+            std::vector<const Violation*> items;
+        };
+        std::vector<ConfirmedFileGroup> confirmedGroups;
+        std::unordered_map<std::string, size_t> groupIdxByNormPath;
+
+        for (const auto& v : violations) {
+            std::string normPath = ProjectFileFilter::normalisePath(v.file);
+            auto it = groupIdxByNormPath.find(normPath);
+            if (it == groupIdxByNormPath.end()) {
+                size_t idx = confirmedGroups.size();
+                groupIdxByNormPath.emplace(normPath, idx);
+                confirmedGroups.push_back(ConfirmedFileGroup{v.file, {&v}});
+            } else {
+                confirmedGroups[it->second].items.push_back(&v);
+            }
+        }
+
+        for (const auto& group : confirmedGroups) {
+            os << group.displayPath << "\n";
+            for (const Violation* v : group.items) {
+                std::string cleanMsg = stripEmbeddedRuleTags(v->message, v->ruleId);
+                os << v->line << ": " << cleanMsg << " [" << v->ruleId << "]\n";
+            }
+        }
+        os << std::string(72, '-') << "\n\n";
+    }
+
+    // Section 2: Excluded Findings (grouped by normalized file path).
+    os << "Excluded Findings (" << excluded.size() << "):\n";
+    os << std::string(72, '-') << "\n";
+    if (excluded.empty()) {
+        os << "  None.\n";
+    } else {
+        struct ExcludedFileGroup {
+            std::string displayPath;
+            std::vector<const ExcludedViolation*> items;
+        };
+        std::vector<ExcludedFileGroup> excludedGroups;
+        std::unordered_map<std::string, size_t> exGroupIdxByNormPath;
+
+        for (const auto& ex : excluded) {
+            std::string normPath = ProjectFileFilter::normalisePath(ex.violation.file);
+            auto it = exGroupIdxByNormPath.find(normPath);
+            if (it == exGroupIdxByNormPath.end()) {
+                size_t idx = excludedGroups.size();
+                exGroupIdxByNormPath.emplace(normPath, idx);
+                excludedGroups.push_back(ExcludedFileGroup{ex.violation.file, {&ex}});
+            } else {
+                excludedGroups[it->second].items.push_back(&ex);
+            }
+        }
+
+        for (const auto& group : excludedGroups) {
+            os << group.displayPath << "\n";
+            for (const ExcludedViolation* ex : group.items) {
+                const auto& v = ex->violation;
+                std::string cleanMsg = stripEmbeddedRuleTags(v.message, v.ruleId);
+                std::string cleanJust = cleanJustificationText(ex->justification, v.ruleId);
+                os << v.line << ": " << cleanMsg;
+                if (!cleanJust.empty()) {
+                    os << " " << cleanJust;
+                }
+                os << " [" << v.ruleId << "]\n";
+            }
+        }
+    }
+    os << std::string(72, '-') << "\n";
 
     if (!excluded.empty()) {
         std::map<std::string, size_t> excludedCounts;
@@ -1131,6 +1319,115 @@ void ViolationStore::printReportFor(
        << " (" << excluded.size() << " excluded finding"
        << (excluded.size() == 1 ? "" : "s") << ")\n";
     os << "================================================================\n";
+}
+
+std::string ViolationStore::escapeHtml(const std::string& text) {
+    std::string escaped;
+    escaped.reserve(text.size() + text.size() / 8);
+    for (char c : text) {
+        switch (c) {
+            case '&':  escaped.append("&amp;");  break;
+            case '<':  escaped.append("&lt;");   break;
+            case '>':  escaped.append("&gt;");   break;
+            case '"':  escaped.append("&quot;"); break;
+            default:   escaped.push_back(c);     break;
+        }
+    }
+    return escaped;
+}
+
+std::string ViolationStore::resolveDirectoryName(
+    const std::vector<Violation>& violations,
+    const std::vector<ExcludedViolation>& excluded) const {
+    auto extractLeafDirName = [](const std::string& dirPath) -> std::string {
+        std::string trimmed = dirPath;
+        while (!trimmed.empty() && (trimmed.back() == '\\' || trimmed.back() == '/')) {
+            trimmed.pop_back();
+        }
+        if (trimmed.empty()) return "";
+        fs::path p(trimmed);
+        std::string name = p.filename().string();
+        if (!name.empty() && name != "." && name != "..") {
+            return name;
+        }
+        std::string canon = ProjectFileFilter::canonicalisePath(trimmed);
+        if (!canon.empty()) {
+            std::string canonTrim = canon;
+            while (!canonTrim.empty() &&
+                   (canonTrim.back() == '\\' || canonTrim.back() == '/')) {
+                canonTrim.pop_back();
+            }
+            std::string canonName = fs::path(canonTrim).filename().string();
+            if (!canonName.empty() && canonName != "." && canonName != "..") {
+                return canonName;
+            }
+            return canonTrim;
+        }
+        return trimmed;
+    };
+
+    if (!rawProjectRoot_.empty()) {
+        std::string name = extractLeafDirName(rawProjectRoot_);
+        if (!name.empty()) return name;
+    }
+
+    auto extractParentDirName = [&](const std::string& filePath) -> std::string {
+        if (filePath.empty()) return "";
+        std::string parent = fs::path(filePath).parent_path().string();
+        if (!parent.empty()) {
+            std::string name = extractLeafDirName(parent);
+            if (!name.empty()) return name;
+        }
+        std::string canon = ProjectFileFilter::canonicalisePath(filePath);
+        if (!canon.empty()) {
+            std::string canonParent = fs::path(canon).parent_path().string();
+            std::string name = extractLeafDirName(canonParent);
+            if (!name.empty()) return name;
+        }
+        return "";
+    };
+
+    if (!scannedFiles_.empty()) {
+        std::string name = extractParentDirName(scannedFiles_.front());
+        if (!name.empty()) return name;
+    }
+    if (!violations.empty()) {
+        std::string name = extractParentDirName(violations.front().file);
+        if (!name.empty()) return name;
+    }
+    if (!excluded.empty()) {
+        std::string name = extractParentDirName(excluded.front().violation.file);
+        if (!name.empty()) return name;
+    }
+
+    std::error_code ec;
+    fs::path cwd = fs::current_path(ec);
+    if (!ec) {
+        std::string name = extractLeafDirName(cwd.string());
+        if (!name.empty()) return name;
+    }
+    return "Project";
+}
+
+void ViolationStore::printHtmlReportFor(
+    std::ostream& os,
+    const std::string& plainTextReport,
+    const std::vector<Violation>& violations,
+    const std::vector<ExcludedViolation>& excluded) const {
+    std::string dirName = escapeHtml(resolveDirectoryName(violations, excluded));
+    os << "<!DOCTYPE html>\n"
+       << "<html lang=\"en\">\n"
+       << "<head>\n"
+       << "  <meta charset=\"UTF-8\">\n"
+       << "  <title>Static Analysis for " << dirName << "</title>\n"
+       << "</head>\n"
+       << "<body>\n"
+       << "  <h1>Static Analysis for " << dirName << "</h1>\n"
+       << "  <p>Total: " << violations.size() << " violations, "
+       << excluded.size() << " excluded findings</p>\n"
+       << "  <pre>" << escapeHtml(plainTextReport) << "</pre>\n"
+       << "</body>\n"
+       << "</html>\n";
 }
 
 bool ViolationStore::writeFileAtomically(const std::string& outputPath,
@@ -1165,39 +1462,47 @@ bool ViolationStore::writeFileAtomically(const std::string& outputPath,
 void ViolationStore::writeSnapshotReport(const std::string& outputPath) const {
     if (outputPath.empty()) return;
 
-    std::string reportContent;
+    std::string htmlContent;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         std::vector<Violation> snapshot = violations_;
         std::vector<ExcludedViolation> excludedSnapshot = excludedViolations_;
         evaluateExclusionsAndPrecedence(snapshot, excludedSnapshot);
 
-        std::ostringstream oss;
-        printReportFor(oss, snapshot, excludedSnapshot);
-        reportContent = oss.str();
+        std::ostringstream plainOss;
+        printReportFor(plainOss, snapshot, excludedSnapshot);
+
+        std::ostringstream htmlOss;
+        printHtmlReportFor(htmlOss, plainOss.str(), snapshot, excludedSnapshot);
+        htmlContent = htmlOss.str();
     }
 
-    writeFileAtomically(outputPath, reportContent);
+    writeFileAtomically(outputPath, htmlContent);
 }
 
 size_t ViolationStore::finalize(const std::string& outputPath) {
-    std::string reportContent;
+    std::string plainTextReport;
+    std::string htmlReport;
     size_t total = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         evaluateExclusionsAndPrecedence(violations_, excludedViolations_);
         total = violations_.size();
 
-        std::ostringstream oss;
-        printReportFor(oss, violations_, excludedViolations_);
-        reportContent = oss.str();
+        std::ostringstream plainOss;
+        printReportFor(plainOss, violations_, excludedViolations_);
+        plainTextReport = plainOss.str();
+
+        std::ostringstream htmlOss;
+        printHtmlReportFor(htmlOss, plainTextReport, violations_, excludedViolations_);
+        htmlReport = htmlOss.str();
     }
 
-    // Console output.
-    std::cout << reportContent;
+    // Console output (plain text).
+    std::cout << plainTextReport;
 
-    // File output.
-    if (writeFileAtomically(outputPath, reportContent)) {
+    // File output (HTML).
+    if (writeFileAtomically(outputPath, htmlReport)) {
         std::cout << "\nReport written to: " << outputPath << "\n";
     } else {
         std::cerr << "Warning: could not write report to " << outputPath << "\n";
