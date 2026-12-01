@@ -70,11 +70,13 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <csignal>
 #include <cstdlib>
 #include <ctime>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <memory>
@@ -208,6 +210,100 @@ static std::string makeTimestamp() {
 #endif
     std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tmBuf);
     return buf;
+}
+
+static std::string trimEnvToken(const std::string& s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+static std::string toLowerAscii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+/// Read `misra_output_folder` from a `.env` file if present.
+static std::string readMisraOutputFolderFromEnvFile(const fs::path& envPath) {
+    std::error_code ec;
+    if (!fs::exists(envPath, ec) || !fs::is_regular_file(envPath, ec)) {
+        return "";
+    }
+    std::ifstream ifs(envPath);
+    if (!ifs.is_open()) return "";
+
+    std::string line;
+    bool firstLine = true;
+    while (std::getline(ifs, line)) {
+        if (firstLine) {
+            firstLine = false;
+            if (line.size() >= 3 &&
+                static_cast<unsigned char>(line[0]) == 0xEF &&
+                static_cast<unsigned char>(line[1]) == 0xBB &&
+                static_cast<unsigned char>(line[2]) == 0xBF) {
+                line.erase(0, 3);
+            }
+        }
+        std::string trimmed = trimEnvToken(line);
+        if (trimmed.empty() || trimmed[0] == '#') continue;
+        if (trimmed.rfind("export ", 0) == 0) {
+            trimmed = trimEnvToken(trimmed.substr(7));
+        }
+        size_t eqPos = trimmed.find('=');
+        if (eqPos == std::string::npos) continue;
+
+        std::string key = toLowerAscii(trimEnvToken(trimmed.substr(0, eqPos)));
+        if (key != "misra_output_folder") continue;
+
+        std::string val = trimEnvToken(trimmed.substr(eqPos + 1));
+        if (val.size() >= 2 &&
+            ((val.front() == '"' && val.back() == '"') ||
+             (val.front() == '\'' && val.back() == '\''))) {
+            val = val.substr(1, val.size() - 2);
+        }
+        return trimEnvToken(val);
+    }
+    return "";
+}
+
+/// Resolve `misra_output_folder` by checking `.env` in the current working
+/// directory, parent directories of the executable, and process environment.
+static std::string resolveMisraOutputFolder(const char* argv0) {
+    std::error_code ec;
+    // 1. Check .env in current working directory.
+    fs::path cwd = fs::current_path(ec);
+    if (!ec) {
+        std::string folder = readMisraOutputFolderFromEnvFile(cwd / ".env");
+        if (!folder.empty()) return folder;
+    }
+
+    // 2. Check .env next to the executable or up to 4 ancestor directories.
+    if (argv0 && argv0[0] != '\0') {
+        fs::path exePath = fs::weakly_canonical(fs::path(argv0), ec);
+        if (!ec) {
+            fs::path dir = exePath.parent_path();
+            for (int depth = 0; depth < 5 && !dir.empty(); ++depth) {
+                std::string folder = readMisraOutputFolderFromEnvFile(dir / ".env");
+                if (!folder.empty()) return folder;
+                fs::path parent = dir.parent_path();
+                if (parent == dir) break;
+                dir = parent;
+            }
+        }
+    }
+
+    // 3. Fallback to process environment variables.
+    if (const char* envVal = std::getenv("misra_output_folder")) {
+        std::string folder = trimEnvToken(envVal);
+        if (!folder.empty()) return folder;
+    }
+    if (const char* envVal = std::getenv("MISRA_OUTPUT_FOLDER")) {
+        std::string folder = trimEnvToken(envVal);
+        if (!folder.empty()) return folder;
+    }
+    return "";
 }
 
 /// Recursively collect all .cpp / .c / .cc / .cxx translation units under `dir`,
@@ -419,6 +515,18 @@ int main(int argc, const char** argv) {
         : (!inferredRoot.empty() ? inferredRoot : fs::current_path().string());
 
     std::string outputPath = OutputFile.getValue();
+    if (OutputFile.getNumOccurrences() == 0) {
+        std::string envOutputFolder = resolveMisraOutputFolder(argc > 0 ? argv[0] : nullptr);
+        if (!envOutputFolder.empty()) {
+            outputPath = (fs::path(envOutputFolder) / "misra_output.html").string();
+        }
+    }
+    {
+        std::string canonOut = misra::ProjectFileFilter::canonicalisePath(outputPath);
+        if (!canonOut.empty()) {
+            outputPath = std::move(canonOut);
+        }
+    }
 
     misra::ViolationStore       store(root);
     misra::GlobalSymbolDatabase db;

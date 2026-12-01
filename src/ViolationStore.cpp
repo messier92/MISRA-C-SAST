@@ -1251,7 +1251,11 @@ void ViolationStore::printReportFor(
             }
         }
 
-        for (const auto& group : confirmedGroups) {
+        for (size_t gi = 0; gi < confirmedGroups.size(); ++gi) {
+            if (gi > 0) {
+                os << "\n";
+            }
+            const auto& group = confirmedGroups[gi];
             os << group.displayPath << "\n";
             for (const Violation* v : group.items) {
                 std::string cleanMsg = stripEmbeddedRuleTags(v->message, v->ruleId);
@@ -1286,7 +1290,11 @@ void ViolationStore::printReportFor(
             }
         }
 
-        for (const auto& group : excludedGroups) {
+        for (size_t gi = 0; gi < excludedGroups.size(); ++gi) {
+            if (gi > 0) {
+                os << "\n";
+            }
+            const auto& group = excludedGroups[gi];
             os << group.displayPath << "\n";
             for (const ExcludedViolation* ex : group.items) {
                 const auto& v = ex->violation;
@@ -1434,6 +1442,13 @@ bool ViolationStore::writeFileAtomically(const std::string& outputPath,
                                          const std::string& content) {
     if (outputPath.empty()) return false;
 
+    // Ensure the parent output directory exists before writing.
+    std::error_code dirEc;
+    fs::path parentDir = fs::path(outputPath).parent_path();
+    if (!parentDir.empty() && !fs::exists(parentDir, dirEc)) {
+        fs::create_directories(parentDir, dirEc);
+    }
+
     std::string tmpPath = outputPath + ".tmp";
     {
         std::ofstream tmpOut(tmpPath, std::ios::out | std::ios::trunc);
@@ -1502,10 +1517,18 @@ size_t ViolationStore::finalize(const std::string& outputPath) {
     std::cout << plainTextReport;
 
     // File output (HTML).
-    if (writeFileAtomically(outputPath, htmlReport)) {
-        std::cout << "\nReport written to: " << outputPath << "\n";
+    std::string fullOutputPath = ProjectFileFilter::canonicalisePath(outputPath);
+    if (fullOutputPath.empty()) {
+        fullOutputPath = outputPath;
+    }
+    if (writeFileAtomically(fullOutputPath, htmlReport)) {
+        std::string resolvedWrittenPath = ProjectFileFilter::canonicalisePath(fullOutputPath);
+        if (resolvedWrittenPath.empty()) {
+            resolvedWrittenPath = fullOutputPath;
+        }
+        std::cout << "\nReport written to: " << resolvedWrittenPath << "\n";
     } else {
-        std::cerr << "Warning: could not write report to " << outputPath << "\n";
+        std::cerr << "Warning: could not write report to " << fullOutputPath << "\n";
     }
 
     return total;

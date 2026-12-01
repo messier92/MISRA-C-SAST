@@ -66,6 +66,55 @@ if (-not (Test-Path -LiteralPath $ScanDir -PathType Container)) {
 }
 $ScanDirFull = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $ScanDir).Path).TrimEnd('\', '/')
 
+# Load misra_output_folder from .env (if -OutputFile was not explicitly provided)
+function Read-MisraOutputFolderFromEnv {
+    param([string[]]$CandidateEnvFiles)
+    foreach ($envFile in $CandidateEnvFiles) {
+        if ([string]::IsNullOrWhiteSpace($envFile) -or -not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
+            continue
+        }
+        foreach ($rawLine in (Get-Content -LiteralPath $envFile -Encoding UTF8)) {
+            $trimmed = $rawLine.Trim()
+            if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith('#')) {
+                continue
+            }
+            if ($trimmed -match '^(?:export\s+)?misra_output_folder\s*=\s*(.*)$') {
+                $val = $Matches[1].Trim()
+                if (($val.Length -ge 2) -and
+                    (($val.StartsWith('"') -and $val.EndsWith('"')) -or
+                    ($val.StartsWith("'") -and $val.EndsWith("'")))) {
+                    $val = $val.Substring(1, $val.Length - 2).Trim()
+                }
+                if (-not [string]::IsNullOrWhiteSpace($val)) {
+                    return $val
+                }
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:misra_output_folder)) {
+        return $env:misra_output_folder.Trim()
+    }
+    return ""
+}
+
+if (-not $PSBoundParameters.ContainsKey('OutputFile')) {
+    $EnvCandidates = @(
+        (Join-Path (Get-Location).Path ".env"),
+        (Join-Path $ScriptRoot ".env")
+    )
+    $MisraOutputFolder = Read-MisraOutputFolderFromEnv -CandidateEnvFiles $EnvCandidates
+    if (-not [string]::IsNullOrWhiteSpace($MisraOutputFolder)) {
+        $OutputFile = Join-Path $MisraOutputFolder "misra_output.html"
+    }
+}
+
+if ([System.IO.Path]::IsPathRooted($OutputFile)) {
+    $OutputFileFull = [System.IO.Path]::GetFullPath($OutputFile)
+}
+else {
+    $OutputFileFull = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutputFile))
+}
+
 if ([string]::IsNullOrWhiteSpace($CheckerExe)) {
     $Candidates = @(
         (Join-Path $ScriptRoot "build\Release\Release\misra_checker.exe"),
@@ -135,16 +184,19 @@ function Resolve-CanonicalPath {
     if ([string]::IsNullOrWhiteSpace($FilePath)) { return "" }
     $FullFile = $FilePath
     if (-not [System.IO.Path]::IsPathRooted($FullFile)) {
-        $CandidateFromPwd  = Join-Path (Get-Location).Path $FullFile
+        $CandidateFromPwd = Join-Path (Get-Location).Path $FullFile
         $CandidateFromRoot = Join-Path $RootDir $FullFile
         if (Test-Path -LiteralPath $CandidateFromPwd) {
             $FullFile = [System.IO.Path]::GetFullPath($CandidateFromPwd)
-        } elseif (Test-Path -LiteralPath $CandidateFromRoot) {
+        }
+        elseif (Test-Path -LiteralPath $CandidateFromRoot) {
             $FullFile = [System.IO.Path]::GetFullPath($CandidateFromRoot)
-        } else {
+        }
+        else {
             $FullFile = [System.IO.Path]::GetFullPath($CandidateFromPwd)
         }
-    } else {
+    }
+    else {
         $FullFile = [System.IO.Path]::GetFullPath($FullFile)
     }
     return ($FullFile -replace '/', '\')
@@ -172,20 +224,22 @@ function Test-FileExcluded {
 
     foreach ($pat in $Patterns) {
         $hasWildcard = ($pat.IndexOf('*') -ge 0) -or ($pat.IndexOf('?') -ge 0)
-        $hasSlash    = $pat.IndexOf('\') -ge 0
+        $hasSlash = $pat.IndexOf('\') -ge 0
 
         if ($hasWildcard) {
             if ($hasSlash) {
                 if (($RelWithLead -like $pat) -or ($RelNoLead -like $pat) -or ($FullNorm -like $pat) -or ($RelWithLead -like "*$pat*")) {
                     return $true
                 }
-            } else {
+            }
+            else {
                 # Filename wildcard, e.g. "*.h" or "test_*.cpp"
                 if ($FileName -like $pat) {
                     return $true
                 }
             }
-        } elseif (-not $hasSlash) {
+        }
+        elseif (-not $hasSlash) {
             # Exact filename or single directory segment, e.g. "test.h"
             if ($FileName -ieq $pat) {
                 return $true
@@ -193,7 +247,8 @@ function Test-FileExcluded {
             if ($RelWithLead -imatch ("(^|\\)" + [regex]::Escape($pat) + "(\\|$)")) {
                 return $true
             }
-        } else {
+        }
+        else {
             # Directory path or relative/full path, e.g. "\src\test\exclude"
             $cleanPat = $pat.Trim('\')
             if ([string]::IsNullOrWhiteSpace($cleanPat)) { continue }
@@ -222,7 +277,7 @@ function Test-FileExcluded {
 # ── 3. Discover C/C++ translation units & filter excluded files ───────────────
 $SourceExtensions = @(".cpp", ".c", ".cc", ".cxx")
 $AllSources = Get-ChildItem -LiteralPath $ScanDirFull -Recurse -File |
-    Where-Object { $SourceExtensions -contains $_.Extension.ToLowerInvariant() }
+Where-Object { $SourceExtensions -contains $_.Extension.ToLowerInvariant() }
 
 $IncludedSources = New-Object System.Collections.Generic.List[string]
 foreach ($src in $AllSources) {
@@ -255,7 +310,8 @@ $CmdArgs.Add("--output=$TempReport")
 if (-not [string]::IsNullOrWhiteSpace($CompileCommandsDir)) {
     $CmdArgs.Add("-p")
     $CmdArgs.Add($CompileCommandsDir)
-} else {
+}
+else {
     $CmdArgs.Add("--")
     foreach ($arg in $ExtraCompilerArgs) {
         $CmdArgs.Add($arg)
@@ -371,24 +427,30 @@ for ($i = 0; $i -lt $ReportLines.Count; $i++) {
     $line = $ReportLines[$i]
     if ($line -match '^\s*Tag:\s*(.+)$') {
         $TagLine = $line
-    } elseif ($line -match '^Failed / Timed-out files \(\d+\):') {
+    }
+    elseif ($line -match '^Failed / Timed-out files \(\d+\):') {
         $Section = "failed_files"
         continue
-    } elseif ($line -match '^\[\d+\]\s+MISRA C\+\+ 2008 \(MISRA2008\)') {
+    }
+    elseif ($line -match '^\[\d+\]\s+MISRA C\+\+ 2008 \(MISRA2008\)') {
         $Section = "summary"
         continue
-    } elseif ($line -match '^Summary by rule:') {
+    }
+    elseif ($line -match '^Summary by rule:') {
         $Section = "summary"
         continue
-    } elseif ($line -match '^(?:Confirmed Findings.*)?Violations \(\d+\):') {
+    }
+    elseif ($line -match '^(?:Confirmed Findings.*)?Violations \(\d+\):') {
         $Section = "violations"
         $CurrentViolationFile = ""
         $i++ # skip dashed separator
         continue
-    } elseif ($line -match '^Confirmed Findings:\s*No violations found\.') {
+    }
+    elseif ($line -match '^Confirmed Findings:\s*No violations found\.') {
         $Section = "after_violations"
         continue
-    } elseif ($line -match '^Excluded Findings \(\d+\):') {
+    }
+    elseif ($line -match '^Excluded Findings \(\d+\):') {
         $Section = "excluded"
         $CurrentExcludedFile = ""
         $i++ # skip dashed separator
@@ -401,14 +463,15 @@ for ($i = 0; $i -lt $ReportLines.Count; $i++) {
             continue
         }
         $FailedFileLines.Add($line)
-    } elseif ($Section -eq "violations") {
+    }
+    elseif ($Section -eq "violations") {
         if ($line -match '^-{10,}$') {
             $Section = "after_violations"
             continue
         }
         if ($line -match '^(\d+):\s+(.+)\s+\[([A-Z0-9\-]+)\]\s*$') {
             $vLine = $Matches[1]
-            $vMsg  = $Matches[2].Trim()
+            $vMsg = $Matches[2].Trim()
             $vRule = $Matches[3]
             if (-not [string]::IsNullOrWhiteSpace($CurrentViolationFile)) {
                 $fileLineKey = "$($CurrentViolationFile.ToLowerInvariant()):$vLine"
@@ -416,16 +479,18 @@ for ($i = 0; $i -lt $ReportLines.Count; $i++) {
                     -not (Test-FileExcluded -FilePath $CurrentViolationFile -RootDir $ScanDirFull -Patterns $NormalizedExcludes)) {
                     $SeenFileLines[$fileLineKey] = $true
                     $KeptViolations.Add([PSCustomObject]@{
-                        FilePath    = $CurrentViolationFile
-                        FindingLine = "${vLine}: ${vMsg} [${vRule}]"
-                        RuleId      = $vRule
-                    })
+                            FilePath    = $CurrentViolationFile
+                            FindingLine = "${vLine}: ${vMsg} [${vRule}]"
+                            RuleId      = $vRule
+                        })
                 }
             }
-        } elseif (-not [string]::IsNullOrWhiteSpace($line)) {
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($line)) {
             $CurrentViolationFile = Resolve-CanonicalPath -FilePath $line.Trim() -RootDir $ScanDirFull
         }
-    } elseif ($Section -eq "excluded") {
+    }
+    elseif ($Section -eq "excluded") {
         if ($line -match '^-{10,}$') {
             $Section = "after_excluded"
             continue
@@ -443,16 +508,18 @@ for ($i = 0; $i -lt $ReportLines.Count; $i++) {
                     -not (Test-FileExcluded -FilePath $CurrentExcludedFile -RootDir $ScanDirFull -Patterns $NormalizedExcludes)) {
                     $SeenExcludedKeys[$exKey] = $true
                     $KeptExcluded.Add([PSCustomObject]@{
-                        FilePath    = $CurrentExcludedFile
-                        FindingLine = "${vLine}: ${vText} [${vRule}]"
-                        RuleId      = $vRule
-                    })
+                            FilePath    = $CurrentExcludedFile
+                            FindingLine = "${vLine}: ${vText} [${vRule}]"
+                            RuleId      = $vRule
+                        })
                 }
             }
-        } elseif (-not [string]::IsNullOrWhiteSpace($line)) {
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($line)) {
             $CurrentExcludedFile = Resolve-CanonicalPath -FilePath $line.Trim() -RootDir $ScanDirFull
         }
-    } elseif ($Section -eq "summary") {
+    }
+    elseif ($Section -eq "summary") {
         if ([string]::IsNullOrWhiteSpace($line)) {
             $Section = "after_summary"
             continue
@@ -463,13 +530,15 @@ for ($i = 0; $i -lt $ReportLines.Count; $i++) {
                 $RegisteredRules.Add($rId)
                 $RuleCounts[$rId] = 0
             }
-        } elseif ($line -match '^\[\d+\]\s+.+\(([^()]+)\)\s*$') {
+        }
+        elseif ($line -match '^\[\d+\]\s+.+\(([^()]+)\)\s*$') {
             $rId = $Matches[1].Trim()
             if (-not $RuleCounts.ContainsKey($rId)) {
                 $RegisteredRules.Add($rId)
                 $RuleCounts[$rId] = 0
             }
-        } elseif ($line -match '^\s*(MISRA-[0-9\-]+)\s+\d+\s+violation') {
+        }
+        elseif ($line -match '^\s*(MISRA-[0-9\-]+)\s+\d+\s+violation') {
             $rId = $Matches[1]
             if (-not $RuleCounts.ContainsKey($rId)) {
                 $RegisteredRules.Add($rId)
@@ -482,7 +551,8 @@ for ($i = 0; $i -lt $ReportLines.Count; $i++) {
 foreach ($v in $KeptViolations) {
     if ($RuleCounts.ContainsKey($v.RuleId)) {
         $RuleCounts[$v.RuleId]++
-    } else {
+    }
+    else {
         $RegisteredRules.Add($v.RuleId)
         $RuleCounts[$v.RuleId] = 1
     }
@@ -491,7 +561,8 @@ foreach ($v in $KeptViolations) {
 foreach ($ev in $KeptExcluded) {
     if ($ExcludedRuleCounts.ContainsKey($ev.RuleId)) {
         $ExcludedRuleCounts[$ev.RuleId]++
-    } else {
+    }
+    else {
         $ExcludedRuleCounts[$ev.RuleId] = 1
     }
 }
@@ -532,7 +603,8 @@ $OutLines.Add("")
 if ($KeptViolations.Count -eq 0) {
     $OutLines.Add("Confirmed Findings: No violations found.")
     $OutLines.Add("")
-} else {
+}
+else {
     $OutLines.Add("Confirmed Findings $([char]0x2014) Violations ($($KeptViolations.Count)):")
     $OutLines.Add(("-" * 72))
     $GroupedConfirmedOrder = New-Object System.Collections.Generic.List[string]
@@ -547,7 +619,11 @@ if ($KeptViolations.Count -eq 0) {
         }
         $GroupedConfirmedMap[$normKey].Add($v.FindingLine)
     }
-    foreach ($normKey in $GroupedConfirmedOrder) {
+    for ($gi = 0; $gi -lt $GroupedConfirmedOrder.Count; $gi++) {
+        if ($gi -gt 0) {
+            $OutLines.Add("")
+        }
+        $normKey = $GroupedConfirmedOrder[$gi]
         $OutLines.Add($GroupedConfirmedDisplay[$normKey])
         foreach ($fl in $GroupedConfirmedMap[$normKey]) {
             $OutLines.Add($fl)
@@ -562,7 +638,8 @@ if ($KeptExcluded.Count -eq 0) {
     $OutLines.Add(("-" * 72))
     $OutLines.Add("  None.")
     $OutLines.Add(("-" * 72))
-} else {
+}
+else {
     $OutLines.Add("Excluded Findings ($($KeptExcluded.Count)):")
     $OutLines.Add(("-" * 72))
     $GroupedExcludedOrder = New-Object System.Collections.Generic.List[string]
@@ -577,7 +654,11 @@ if ($KeptExcluded.Count -eq 0) {
         }
         $GroupedExcludedMap[$normKey].Add($ev.FindingLine)
     }
-    foreach ($normKey in $GroupedExcludedOrder) {
+    for ($gi = 0; $gi -lt $GroupedExcludedOrder.Count; $gi++) {
+        if ($gi -gt 0) {
+            $OutLines.Add("")
+        }
+        $normKey = $GroupedExcludedOrder[$gi]
         $OutLines.Add($GroupedExcludedDisplay[$normKey])
         foreach ($fl in $GroupedExcludedMap[$normKey]) {
             $OutLines.Add($fl)
@@ -628,9 +709,13 @@ $HtmlLines = @(
     "</html>"
 )
 
-$HtmlLines | Set-Content -Path $OutputFile -Encoding UTF8
+$OutputParentDir = Split-Path -Parent $OutputFileFull
+if (-not [string]::IsNullOrWhiteSpace($OutputParentDir) -and -not (Test-Path -LiteralPath $OutputParentDir -PathType Container)) {
+    New-Item -ItemType Directory -Path $OutputParentDir -Force | Out-Null
+}
+$HtmlLines | Set-Content -Path $OutputFileFull -Encoding UTF8
 Write-Host ""
-Write-Host "Report written to: $OutputFile"
+Write-Host "Report written to: $OutputFileFull"
 
 if ($KeptViolations.Count -gt 0) {
     exit 1

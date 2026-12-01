@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Static Analysis for tests</title>
+</head>
+<body>
+  <h1>Static Analysis for tests</h1>
+  <p>Total: 118 violations, 0 excluded findings</p>
+  <pre>================================================================
+  MISRA C++:2008 Static Analysis Report
+  Tag: 2026-12-02 00:02:01
+================================================================
+
+Scanned files (37):
+  C:\Users\HanLo\Projects\misra\tests\Rule0\Rule011.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule0\Rule013.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule0\Rule016.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule0\Rule017.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule0\Rule018.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule0\Rule019.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1535.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1536.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1537.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1551.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1601.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1606.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1621.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2101.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2102.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2103.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2104.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2106.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule3\Rule311.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule3\Rule322.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule3\Rule323.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule3\Rule391.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule5\Rule504.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule5\Rule506.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule5\Rule508.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule5\Rule524.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule5\Rule531.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule6\Rule621.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule6\Rule645.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule6\Rule651.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule6\Rule665.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule7\Rule711.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule7\Rule731.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule9\Rule931.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule9\Rule933.cpp
+  C:\Users\HanLo\Projects\misra\tests\Rule9\Rule951.cpp
+  C:\Users\HanLo\Projects\misra\tests\ViolationStorePrecedenceTest.cpp
+
+[118] MISRA C++ 2008 (MISRA2008)
+[2] Unreachable Code (MISRA 0-1-1)
+[2] Unused Variables (MISRA 0-1-3)
+[2] Unused Assignments (MISRA 0-1-6)
+[14] Ignored Return Values (MISRA 0-1-7)
+[3] Side-Effect-Free Functions (MISRA 0-1-8)
+[1] Dead Operations (MISRA 0-1-9)
+[3] Class Type Exceptions Shall Be Caught by Reference (MISRA 15-3-5)
+[2] Exception Handlers Ordered from Most-Derived to Base Class (MISRA 15-3-6)
+[1] Ellipsis (`catch-all`) Handler Shall Occur Last (MISRA 15-3-7)
+[1] Class Destructors Shall Not Exit with an Exception (MISRA 15-5-1)
+[1] `#include` Directives Preceded Only by Preprocessor Directives or Comments (MISRA 16-0-1)
+[1] Parenthesization of Function-Like Macro Parameters (MISRA 16-0-6)
+[1] `#define` and `#ifndef` Directives Used Only for Include Guards (MISRA 16-2-1)
+[6] Typographically Unambiguous Identifiers (MISRA 2-10-1)
+[2] Identifier Hiding Across Nested Scopes (MISRA 2-10-2)
+[1] Unique `typedef` Identifiers (MISRA 2-10-3)
+[1] Unique Class, Union, or Enum Identifiers (MISRA 2-10-4)
+[1] Type vs. Object/Function Identifier in the Same Scope (MISRA 2-10-6)
+[4] Header File Inclusion Without ODR Violations (MISRA 3-1-1)
+[1] One Definition Rule Token-Diff Detection (MISRA 3-2-2)
+[3] Single-File Declaration of External Objects (MISRA 3-2-3)
+[1] Token-for-Token Identical Types Across Declarations (MISRA 3-9-1)
+[2] Implicit Integral Conversions Changing Signedness (MISRA 5-0-4)
+[1] Implicit Conversions Reducing Underlying Type Size (MISRA 5-0-6)
+[1] Explicit Conversions Widening a `cvalue` Expression (MISRA 5-0-8)
+[4] C-Style and Functional Notation Casts (MISRA 5-2-4)
+[12] Boolean Operands for `!`, `&amp;&amp;`, and `||` (MISRA 5-3-1)
+[1] Assignment Operators in Sub-Expressions (MISRA 6-2-1)
+[1] Unconditional `throw` or `break` Terminating Switch Clauses (MISRA 6-4-5)
+[2] Single Non-Floating Loop Counter in `for` Loops (MISRA 6-5-1)
+[0] Single Point of Exit at the End of a Function (MISRA 6-6-5)
+[31] Variables Not Modified Shall Be `const` Qualified (MISRA 7-1-1)
+[3] Global Namespace Declarations (MISRA 7-3-1)
+[1] `const` Member Functions Returning Non-`const` Pointers or References to Class Data (MISRA 9-3-1)
+[4] Member Functions That Can Be Made `static` or `const` (MISRA 9-3-3)
+[1] Unions Shall Not Be Used (MISRA 9-5-1)
+
+Confirmed Findings — Violations (118):
+------------------------------------------------------------------------
+C:\Users\HanLo\Projects\misra\tests\Rule0\Rule011.cpp
+8: Unreachable code detected. [MISRA-0-1-1]
+19: Unreachable code detected. [MISRA-0-1-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule0\Rule013.cpp
+15: Member variable 'string3' is declared but never read or written. [MISRA-0-1-3]
+44: Member variable 'pad' is declared but never read or written. [MISRA-0-1-3]
+
+C:\Users\HanLo\Projects\misra\tests\Rule0\Rule016.cpp
+34: Variable 'tinyUnit' is initialized with a value that is never subsequently used. [MISRA-0-1-6]
+
+C:\Users\HanLo\Projects\misra\tests\Rule0\Rule017.cpp
+30: Return value of non-void function call is ignored. [MISRA-0-1-7]
+34: Return value of non-void function call is ignored. [MISRA-0-1-7]
+
+C:\Users\HanLo\Projects\misra\tests\Rule0\Rule018.cpp
+24: Function 'init' has void return type but no external side effects. [MISRA-0-1-8]
+29: Function 'transform' has void return type but no external side effects. [MISRA-0-1-8]
+33: Function 'foo' has void return type but no external side effects. [MISRA-0-1-8]
+
+C:\Users\HanLo\Projects\misra\tests\Rule0\Rule019.cpp
+12: Dead code: value assigned to 'res' is never subsequently used. [MISRA-0-1-9]
+
+C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1535.cpp
+34: Class type exception 'baseException' shall be caught by reference [MISRA-15-3-5]
+37: Class type exception 'derivedException' shall be caught by reference [MISRA-15-3-5]
+40: Class type exception 'exampleException' shall be caught by reference [MISRA-15-3-5]
+
+C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1536.cpp
+25: Exception handler for derived class 'NotANumber' appears after handler for base class 'MathError' [MISRA-15-3-6]
+30: Exception handler for derived class 'DivideByZero' appears after handler for base class 'MathError' [MISRA-15-3-6]
+
+C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1537.cpp
+28: Exception handler appears after catch-all '...' handler [MISRA-15-3-7]
+
+C:\Users\HanLo\Projects\misra\tests\Rule15\Rule1551.cpp
+17: Destructor '~myClass' shall not exit with an exception [MISRA-15-5-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1601.cpp
+15: #include directive shall only be preceded by other preprocessor directives or comments [MISRA-16-0-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1606.cpp
+9: Parameter 'x' in function-like macro 'abs' shall be enclosed in parentheses [MISRA-16-0-6]
+
+C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1621.cpp
+15: #define directive used outside of include guard [MISRA-16-2-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2101.cpp
+9: Identifier 'id1_num_val' is typographically ambiguous with 'id1_numval' [MISRA-2-10-1]
+12: Identifier 'id2_numVal' is typographically ambiguous with 'id2_numval' [MISRA-2-10-1]
+15: Identifier 'id3_Ivalue' is typographically ambiguous with 'id3_lvalue' [MISRA-2-10-1]
+18: Identifier 'id4_xy2' is typographically ambiguous with 'id4_xyZ' [MISRA-2-10-1]
+21: Identifier 'id5_zer0' is typographically ambiguous with 'id5_zerO' [MISRA-2-10-1]
+24: Identifier 'id6_m' is typographically ambiguous with 'id6_rn' [MISRA-2-10-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2102.cpp
+15: Identifier 'varInit' declared in an inner scope hides an identifier in an outer scope [MISRA-2-10-2]
+24: Identifier 'index' declared in an inner scope hides an identifier in an outer scope [MISRA-2-10-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2103.cpp
+19: Typedef name 'TYPE' shall be a unique identifier [MISRA-2-10-3]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2104.cpp
+18: Class, union or enum name 'floatVar' shall be a unique identifier [MISRA-2-10-4]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2106.cpp
+10: Identifier 'vector' refers to both a type and an object or function in the same scope [MISRA-2-10-6]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule311.h
+15: Function 'F3' defined or declared static in a header file violates the One Definition Rule [MISRA-3-1-1]
+28: Variable 'a' defined in a header file violates the One Definition Rule [MISRA-3-1-1]
+35: Variable 'e' is initialized with a value that is never subsequently used. [MISRA-0-1-6]
+36: Variable 'f' defined in a header file violates the One Definition Rule [MISRA-3-1-1]
+37: Function 'F6' defined or declared static in a header file violates the One Definition Rule [MISRA-3-1-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule322.cpp
+15: Multiple definitions of 'Packet' differ by at least one token [MISRA-3-2-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule323.cpp
+6: External object 'systemStatus' is declared in multiple files [MISRA-3-2-3]
+8: External object 'messageCount' is declared in multiple files [MISRA-3-2-3]
+12: External object 'Diagnostics::errorCode' is declared in multiple files [MISRA-3-2-3]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule391.cpp
+9: Type of object 'map' ('intptr') is not token-for-token identical to previous declaration ('int *') [MISRA-3-9-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule504.cpp
+15: Implicit integral conversion changes signedness of underlying type [MISRA-5-0-4]
+16: Implicit integral conversion changes signedness of underlying type [MISRA-5-0-4]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule506.cpp
+14: Implicit conversion reduces the size of the underlying type [MISRA-5-0-6]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule508.cpp
+13: Explicit conversion increases the size of the underlying type of a cvalue expression [MISRA-5-0-8]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule524.cpp
+52: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+54: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+55: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+56: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule531.cpp
+32: Operand of logical '&amp;&amp;' operator does not have type bool [MISRA-5-3-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule6\Rule621.cpp
+16: Assignment operator used in a sub-expression [MISRA-6-2-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule6\Rule645.cpp
+12: Non-empty switch-clause does not terminate with an unconditional break or throw statement [MISRA-6-4-5]
+
+C:\Users\HanLo\Projects\misra\tests\Rule6\Rule651.cpp
+20: For loop shall contain a single loop-counter which shall not have floating type [MISRA-6-5-1]
+30: For loop shall contain a single loop-counter which shall not have floating type [MISRA-6-5-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule7\Rule711.cpp
+12: Parameter 'str' is not modified and shall be const qualified [MISRA-7-1-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule7\Rule731.cpp
+8: Function 'foo' is declared in the global namespace [MISRA-7-3-1]
+9: Variable 'var1' is declared in the global namespace [MISRA-7-3-1]
+27: Function 'foo3' is declared in the global namespace [MISRA-7-3-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule9\Rule931.cpp
+15: Const member function 'getR' returns a non-const pointer or reference to class data [MISRA-9-3-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule9\Rule933.cpp
+19: Member function 'foo' can be declared const [MISRA-9-3-3]
+23: Member function 'foo2' can be declared const [MISRA-9-3-3]
+28: Member function 'foo3' can be declared static [MISRA-9-3-3]
+36: Member function 'getref' can be declared const [MISRA-9-3-3]
+
+C:\Users\HanLo\Projects\misra\tests\Rule9\Rule951.cpp
+8: Union 'Pi' shall not be used [MISRA-9-5-1]
+
+C:\Users\HanLo\Projects\misra\tests\ViolationStorePrecedenceTest.cpp
+13: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+201: Variable 'total' is not modified and shall be const qualified [MISRA-7-1-1]
+210: Return value of non-void function call is ignored. [MISRA-0-1-7]
+285: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+286: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+287: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+288: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+289: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+290: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+291: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+292: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+293: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+294: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
+342: Variable 'failedPos' is not modified and shall be const qualified [MISRA-7-1-1]
+343: Variable 'summaryPos' is not modified and shall be const qualified [MISRA-7-1-1]
+344: Variable 'rule016Pos' is not modified and shall be const qualified [MISRA-7-1-1]
+345: Variable 'rule524Pos' is not modified and shall be const qualified [MISRA-7-1-1]
+346: Variable 'confirmedPos' is not modified and shall be const qualified [MISRA-7-1-1]
+360: Return value of non-void function call is ignored. [MISRA-0-1-7]
+371: Return value of non-void function call is ignored. [MISRA-0-1-7]
+372: Return value of non-void function call is ignored. [MISRA-0-1-7]
+476: Variable 'confirmedCount' is not modified and shall be const qualified [MISRA-7-1-1]
+514: Return value of non-void function call is ignored. [MISRA-0-1-7]
+523: Return value of non-void function call is ignored. [MISRA-0-1-7]
+524: Return value of non-void function call is ignored. [MISRA-0-1-7]
+550: Variable 'oldCoutBuf' is not modified and shall be const qualified [MISRA-7-1-1]
+551: Variable 'total' is not modified and shall be const qualified [MISRA-7-1-1]
+552: Return value of non-void function call is ignored. [MISRA-0-1-7]
+583: Variable 'h1Pos' is not modified and shall be const qualified [MISRA-7-1-1]
+584: Variable 'totalPos' is not modified and shall be const qualified [MISRA-7-1-1]
+585: Variable 'preStart' is not modified and shall be const qualified [MISRA-7-1-1]
+586: Variable 'preEnd' is not modified and shall be const qualified [MISRA-7-1-1]
+606: Variable 'scannedPos' is not modified and shall be const qualified [MISRA-7-1-1]
+607: Variable 'summaryHdrPos' is not modified and shall be const qualified [MISRA-7-1-1]
+608: Variable 'rule504SummaryPos' is not modified and shall be const qualified [MISRA-7-1-1]
+609: Variable 'rule731SummaryPos' is not modified and shall be const qualified [MISRA-7-1-1]
+610: Variable 'confirmedHdrPos' is not modified and shall be const qualified [MISRA-7-1-1]
+611: Variable 'excludedHdrPos' is not modified and shall be const qualified [MISRA-7-1-1]
+612: Variable 'excludedSummaryPos' is not modified and shall be const qualified [MISRA-7-1-1]
+641: Variable 'prevBuf' is not modified and shall be const qualified [MISRA-7-1-1]
+643: Return value of non-void function call is ignored. [MISRA-0-1-7]
+651: Return value of non-void function call is ignored. [MISRA-0-1-7]
+699: Variable 'oldBuf' is not modified and shall be const qualified [MISRA-7-1-1]
+701: Variable 'total' is not modified and shall be const qualified [MISRA-7-1-1]
+702: Return value of non-void function call is ignored. [MISRA-0-1-7]
+703: Return value of non-void function call is ignored. [MISRA-0-1-7]
+709: Variable 'confirmedStart' is not modified and shall be const qualified [MISRA-7-1-1]
+710: Variable 'excludedStart' is not modified and shall be const qualified [MISRA-7-1-1]
+711: Variable 'excludedSumPos' is not modified and shall be const qualified [MISRA-7-1-1]
+721: Variable 'firstEngineCpp' is not modified and shall be const qualified [MISRA-7-1-1]
+733: Variable 'first731' is not modified and shall be const qualified [MISRA-7-1-1]
+739: Variable 'firstEngineH' is not modified and shall be const qualified [MISRA-7-1-1]
+751: Variable 'first531' is not modified and shall be const qualified [MISRA-7-1-1]
+------------------------------------------------------------------------
+
+Excluded Findings (0):
+------------------------------------------------------------------------
+  None.
+------------------------------------------------------------------------
+
+  Total: 118 violations (0 excluded findings)
+================================================================
+</pre>
+</body>
+</html>

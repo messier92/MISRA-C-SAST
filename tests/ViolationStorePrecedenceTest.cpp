@@ -316,6 +316,7 @@ void testIncrementalSnapshotAndFailureReporting() {
         REQUIRE(initHtml.find("<meta charset=\"UTF-8\">") != std::string::npos);
         REQUIRE(initHtml.find("<h1>Static Analysis for snapshot_proj</h1>") != std::string::npos);
         REQUIRE(initHtml.find("<p>Total: 0 violations, 0 excluded findings</p>") != std::string::npos);
+        REQUIRE(initHtml.find("Scanned files (2):\n  C:\\repo\\snapshot_proj\\alpha.cpp\n  C:\\repo\\snapshot_proj\\beta.cpp\n\n") != std::string::npos);
         REQUIRE(initHtml.find("No violations found.") != std::string::npos);
     }
 
@@ -553,13 +554,15 @@ void testHtmlReportStructureAndEscaping() {
     REQUIRE(total == 1);
     std::string consoleText = capturedCout.str();
 
-    // Console output MUST remain plain text (not HTML).
+    // Console output MUST remain plain text (not HTML) and include full output filepath.
     REQUIRE(consoleText.find("<!DOCTYPE html>") == std::string::npos);
     REQUIRE(consoleText.find("<pre>") == std::string::npos);
     REQUIRE(consoleText.find("42: Implicit conversion in template<T> & expression \"a < b && c > d\" [MISRA-5-0-4]") != std::string::npos);
     REQUIRE(consoleText.find("50: Operand of logical '!' operator does not have type bool Qt idiom <QString::isEmpty()> & \"bool\" conversion. [MISRA-5-3-1]") != std::string::npos);
     REQUIRE(consoleText.find("Exclusion Justification") == std::string::npos);
     REQUIRE(consoleText.find("    | ") == std::string::npos);
+    std::string expectedFullPath = misra::ProjectFileFilter::canonicalisePath(htmlOut.string());
+    REQUIRE(consoleText.find("Report written to: " + expectedFullPath) != std::string::npos);
 
     // Read generated HTML file.
     std::ifstream ifs(htmlOut);
@@ -686,6 +689,11 @@ void testFileGroupedFindingsPresentation() {
                       "Operand of logical '!' operator does not have type bool [MISRA-5-3-1]",
                       "if (!name.isEmpty())"),
         "-> Exclusion Justification [MISRA-5-3-1]: Excluded under MISRA-5-3-1: Qt API method converts to bool.");
+    store.addExcludedViolation(
+        makeViolation("C:\\repo\\src\\Engine.cpp", 42, 9, "MISRA-0-1-6",
+                      "Variable 'done' is initialized with a value that is never subsequently used.",
+                      "emit done(1);"),
+        "Excluded under MISRA-0-1-6: Qt signal emission — 'emit done(...)' is a Qt macro.");
 
     std::ostringstream capturedCout;
     std::streambuf* oldBuf = std::cout.rdbuf(capturedCout.rdbuf());
@@ -699,7 +707,7 @@ void testFileGroupedFindingsPresentation() {
 
     // Extract Confirmed Findings section and Excluded Findings section.
     size_t confirmedStart = report.find("Confirmed Findings — Violations (3):");
-    size_t excludedStart  = report.find("Excluded Findings (2):");
+    size_t excludedStart  = report.find("Excluded Findings (3):");
     size_t excludedSumPos = report.find("Excluded summary by rule:");
     REQUIRE(confirmedStart != std::string::npos);
     REQUIRE(excludedStart != std::string::npos);
@@ -708,33 +716,36 @@ void testFileGroupedFindingsPresentation() {
     std::string confirmedSec = report.substr(confirmedStart, excludedStart - confirmedStart);
     std::string excludedSec  = report.substr(excludedStart, excludedSumPos - excludedStart);
 
-    // 1. In Confirmed Findings, Engine.cpp must appear only ONCE as a group header,
-    //    followed by both line 10 and line 25 findings:
+    // 1. In Confirmed Findings, Engine.h and Engine.cpp must appear only ONCE each as group headers,
+    //    separated by a blank line:
     size_t firstEngineCpp = confirmedSec.find("C:\\repo\\src\\Engine.cpp\n");
     REQUIRE(firstEngineCpp != std::string::npos);
     REQUIRE(confirmedSec.find("C:\\repo\\src\\Engine.cpp\n", firstEngineCpp + 1) == std::string::npos);
     REQUIRE(confirmedSec.find(
+        "C:\\repo\\include\\Engine.h\n"
+        "14: Member variable 'm_unused' is declared but never read or written. [MISRA-0-1-3]\n"
+        "\n"
         "C:\\repo\\src\\Engine.cpp\n"
         "10: Function 'noEffect' is declared in global namespace [MISRA-7-3-1]\n"
         "25: Function 'run' has multiple return statements [MISRA-6-6-5]\n") != std::string::npos);
-    REQUIRE(confirmedSec.find(
-        "C:\\repo\\include\\Engine.h\n"
-        "14: Member variable 'm_unused' is declared but never read or written. [MISRA-0-1-3]\n") != std::string::npos);
 
     // 2. Verify [MISRA-7-3-1] appears exactly once in Confirmed Findings:
     size_t first731 = confirmedSec.find("[MISRA-7-3-1]");
     REQUIRE(first731 != std::string::npos);
     REQUIRE(confirmedSec.find("[MISRA-7-3-1]", first731 + 1) == std::string::npos);
 
-    // 3. In Excluded Findings, Engine.h must appear only ONCE as a group header,
-    //    followed by both line 28 and line 35 findings:
+    // 3. In Excluded Findings, Engine.h and Engine.cpp must appear only ONCE each as group headers,
+    //    separated by a blank line:
     size_t firstEngineH = excludedSec.find("C:\\repo\\include\\Engine.h\n");
     REQUIRE(firstEngineH != std::string::npos);
     REQUIRE(excludedSec.find("C:\\repo\\include\\Engine.h\n", firstEngineH + 1) == std::string::npos);
     REQUIRE(excludedSec.find(
         "C:\\repo\\include\\Engine.h\n"
         "28: Member variable 'm_active' is declared but never read or written Member variable 'm_active' of Q_OBJECT derived class was verified to be used in Engine.cpp:40. [MISRA-0-1-3]\n"
-        "35: Operand of logical '!' operator does not have type bool Qt API method converts to bool. [MISRA-5-3-1]\n") != std::string::npos);
+        "35: Operand of logical '!' operator does not have type bool Qt API method converts to bool. [MISRA-5-3-1]\n"
+        "\n"
+        "C:\\repo\\src\\Engine.cpp\n"
+        "42: Variable 'done' is initialized with a value that is never subsequently used. Qt signal emission — 'emit done(...)' is a Qt macro. [MISRA-0-1-6]\n") != std::string::npos);
 
     // 4. Verify [MISRA-5-3-1] appears exactly once in Excluded Findings:
     size_t first531 = excludedSec.find("[MISRA-5-3-1]");
