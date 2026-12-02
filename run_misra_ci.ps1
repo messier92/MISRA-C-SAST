@@ -133,10 +133,12 @@ if ([string]::IsNullOrWhiteSpace($CheckerExe) -or -not (Test-Path -LiteralPath $
     exit 2
 }
 
-# Built-in default directory exclusions for Qt, MSVC, Windows SDK, third-party
-# dependencies, and build folders. Project header files (.h, .hpp) belonging to
-# the configured project root are NOT excluded.
+# Built-in default exclusions for .cxx/.hpp files, Qt, MSVC, Windows SDK,
+# third-party dependencies, and build folders. Project .h header files
+# belonging to the configured project root are NOT excluded.
 $DefaultDirectoryExcludes = @(
+    "*.cxx",
+    "*.hpp",
     "\third_party\",
     "\thirdparty\",
     "\3rdparty\",
@@ -275,7 +277,7 @@ function Test-FileExcluded {
 }
 
 # ── 3. Discover C/C++ translation units & filter excluded files ───────────────
-$SourceExtensions = @(".cpp", ".c", ".cc", ".cxx")
+$SourceExtensions = @(".cpp", ".c", ".cc")
 $AllSources = Get-ChildItem -LiteralPath $ScanDirFull -Recurse -File |
 Where-Object { $SourceExtensions -contains $_.Extension.ToLowerInvariant() }
 

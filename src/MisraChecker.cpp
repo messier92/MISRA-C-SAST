@@ -23,9 +23,10 @@ MisraConsumer::MisraConsumer(std::vector<std::unique_ptr<Rule>>& rules,
 
 void MisraConsumer::HandleTranslationUnit(clang::ASTContext& ctx) {
     // Restrict AST traversal scope to declarations whose SourceLocation belongs
-    // to the configured project root (including project .cpp, .c, .h, .hpp files),
-    // skipping AST nodes from Qt installation directories, MSVC toolchain,
-    // Windows SDK directories, compiler builtin headers, and third-party dependencies.
+    // to the configured project root (including project .cpp, .c, .h files),
+    // skipping .cxx and .hpp files as well as AST nodes from Qt installation
+    // directories, MSVC toolchain, Windows SDK directories, compiler builtin
+    // headers, and third-party dependencies.
     const auto& sm = ctx.getSourceManager();
     std::vector<clang::Decl*> projectDecls;
     if (auto* tu = ctx.getTranslationUnitDecl()) {

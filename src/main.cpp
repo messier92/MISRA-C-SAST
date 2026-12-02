@@ -306,8 +306,8 @@ static std::string resolveMisraOutputFolder(const char* argv0) {
     return "";
 }
 
-/// Recursively collect all .cpp / .c / .cc / .cxx translation units under `dir`,
-/// skipping external/third-party/toolchain directories.
+/// Recursively collect all .cpp / .c / .cc translation units under `dir`,
+/// skipping .cxx, .hpp, and external/third-party/toolchain directories.
 static std::vector<std::string> discoverSources(const std::string& dir) {
     std::vector<std::string> files;
     std::error_code ec;
@@ -325,8 +325,8 @@ static std::vector<std::string> discoverSources(const std::string& dir) {
         if (misra::ProjectFileFilter::isExcludedExternalOrThirdPartyPath(pathStr)) {
             continue;
         }
-        auto ext = it->path().extension().string();
-        if (ext == ".cpp" || ext == ".c" || ext == ".cc" || ext == ".cxx") {
+        std::string ext = toLowerAscii(it->path().extension().string());
+        if (ext == ".cpp" || ext == ".c" || ext == ".cc") {
             files.push_back(std::move(pathStr));
         }
     }
@@ -490,18 +490,27 @@ int main(int argc, const char** argv) {
         inferredRoot = common.string();
     }
 
-    // Canonicalize and deduplicate input translation unit paths.
+    // Canonicalize, deduplicate, and skip excluded extensions (.cxx, .hpp).
     {
         std::vector<std::string> uniqueSources;
         std::set<std::string> seenNorm;
         for (const auto& s : sources) {
             std::string canon = misra::ProjectFileFilter::canonicalisePath(s);
+            if (canon.empty() ||
+                misra::ProjectFileFilter::isExcludedExtension(canon)) {
+                continue;
+            }
             std::string norm  = misra::ProjectFileFilter::normalisePath(canon);
-            if (!canon.empty() && seenNorm.insert(norm).second) {
+            if (seenNorm.insert(norm).second) {
                 uniqueSources.push_back(std::move(canon));
             }
         }
         sources = std::move(uniqueSources);
+    }
+
+    if (sources.empty()) {
+        std::cout << "No eligible C/C++ source files to analyze (all input files were skipped).\n";
+        return 0;
     }
 
     std::cout << "================================================================\n";

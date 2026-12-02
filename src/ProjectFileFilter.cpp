@@ -90,9 +90,20 @@ std::string ProjectFileFilter::normalisePath(const std::string& path) {
     return result;
 }
 
+bool ProjectFileFilter::isExcludedExtension(const std::string& path) {
+    if (path.empty()) return false;
+    std::string ext = std::filesystem::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) {
+                       return static_cast<char>(std::tolower(c));
+                   });
+    return ext == ".cxx" || ext == ".hpp";
+}
+
 bool ProjectFileFilter::isExcludedExternalOrThirdPartyPath(const std::string& path) {
     if (path.empty()) return true;
     if (path.front() == '<') return true; // <built-in>, <command line>, <scratch space>
+    if (isExcludedExtension(path)) return true;
 
     std::string norm = normalisePath(path);
     if (norm.empty() || norm.front() == '<') return true;

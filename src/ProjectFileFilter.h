@@ -18,8 +18,12 @@ public:
     /// and does not belong to an external toolchain, SDK, Qt, or third-party directory.
     bool isProjectFile(const std::string& filePath) const;
 
+    /// Returns true if the path has an excluded file extension (`.cxx` or `.hpp`).
+    static bool isExcludedExtension(const std::string& path);
+
     /// Returns true if the path belongs to a compiler builtin buffer, MSVC toolchain,
-    /// Windows SDK, Qt installation directory, or third-party dependency directory.
+    /// Windows SDK, Qt installation directory, third-party dependency directory,
+    /// or has an excluded file extension (`.cxx` or `.hpp`).
     static bool isExcludedExternalOrThirdPartyPath(const std::string& path);
 
     /// Resolves relative segments (`.`, `..`), symlinks, and slash direction

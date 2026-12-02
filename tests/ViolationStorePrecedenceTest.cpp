@@ -267,18 +267,27 @@ void testDuplicatePathSpellingsAndHeaderCanonicalisation() {
     REQUIRE(store.getViolations()[0].ruleId == "MISRA-2-10-1");
 }
 
-/// 7. Test that project-owned .cpp, .c, .h, .hpp files under project root are
-///    kept while Qt, MSVC, Windows SDK, compiler builtin, and third-party
-///    dependency paths are filtered out.
+/// 7. Test that project-owned .cpp, .c, .h files under project root are
+///    kept while .cxx, .hpp, Qt, MSVC, Windows SDK, compiler builtin, and
+///    third-party dependency paths are filtered out.
 void testSourceLocationAndExternalDirectoryFiltering() {
     ViolationStore store("C:\\repo");
     const auto& filter = store.getFilter();
 
-    // Project-owned implementation and header files MUST be included:
+    // Project-owned implementation and .h header files MUST be included:
     REQUIRE(filter.isProjectFile("C:\\repo\\src\\main.cpp"));
     REQUIRE(filter.isProjectFile("C:\\repo\\src\\driver.c"));
     REQUIRE(filter.isProjectFile("C:\\repo\\include\\config.h"));
-    REQUIRE(filter.isProjectFile("C:\\repo\\include\\model.hpp"));
+
+    // .cxx and .hpp files MUST always be excluded (case-insensitively):
+    REQUIRE(!filter.isProjectFile("C:\\repo\\include\\model.hpp"));
+    REQUIRE(!filter.isProjectFile("C:\\repo\\include\\MODEL.HPP"));
+    REQUIRE(!filter.isProjectFile("C:\\repo\\src\\legacy.cxx"));
+    REQUIRE(!filter.isProjectFile("C:\\repo\\src\\LEGACY.CXX"));
+    REQUIRE(misra::ProjectFileFilter::isExcludedExtension("foo.cxx"));
+    REQUIRE(misra::ProjectFileFilter::isExcludedExtension("bar.hpp"));
+    REQUIRE(!misra::ProjectFileFilter::isExcludedExtension("main.cpp"));
+    REQUIRE(!misra::ProjectFileFilter::isExcludedExtension("config.h"));
 
     // Qt installation directories, MSVC toolchain, Windows SDK, compiler builtins,
     // and third-party dependencies (even inside C:\repo) MUST be skipped:
