@@ -37,6 +37,16 @@ public:
         uint32_t    line = 0;
     };
 
+    struct FunctionDefRecord {
+        std::string signatureKey;     // Qualified name + canonical param types.
+        std::string displayName;      // Unqualified function name for diagnostics.
+        std::string file;
+        uint32_t    line = 0;
+        uint32_t    col  = 0;
+        std::string sourceLine;
+        bool        definedInMainTu = false;
+    };
+
     // ── Recording (called during per-TU traversal) ─────────────
 
     /// Record a declaration / definition for ODR and consistency checks.
@@ -44,6 +54,15 @@ public:
 
     /// Record an identifier for uniqueness / hiding checks.
     void addIdentifier(const IdentifierRecord& rec);
+
+    /// Record an external-linkage function definition for Rule 0-1-10 analysis.
+    void addFunctionDefinition(const FunctionDefRecord& rec);
+
+    /// Record a function call or reference (e.g. function pointer) for Rule 0-1-10.
+    void addFunctionReference(const std::string& signatureKey);
+
+    /// Mark that the scanned project contains a `main` entry point.
+    void markHasMain();
 
     // ── Evaluation (called once after all TUs) ─────────────────
 
@@ -54,6 +73,9 @@ public:
 
     const std::vector<DeclRecord>& getDeclarations() const { return declarations_; }
     const std::vector<IdentifierRecord>& getIdentifiers() const { return identifiers_; }
+    const std::vector<FunctionDefRecord>& getFunctionDefinitions() const {
+        return functionDefs_;
+    }
 
 private:
     /// Check for multiple conflicting definitions (ODR-like).
@@ -62,9 +84,15 @@ private:
     /// Check for type-inconsistent external declarations.
     void evalInconsistentTypes(ViolationStore& store) const;
 
-    mutable std::mutex            mutex_;
-    std::vector<DeclRecord>       declarations_;
-    std::vector<IdentifierRecord> identifiers_;
+    /// Check for external-linkage functions defined but never called across the project (MISRA 0-1-10).
+    void evalUnusedFunctions(ViolationStore& store) const;
+
+    mutable std::mutex             mutex_;
+    std::vector<DeclRecord>        declarations_;
+    std::vector<IdentifierRecord>  identifiers_;
+    std::vector<FunctionDefRecord> functionDefs_;
+    std::set<std::string>          referencedFunctions_;
+    bool                           projectHasMain_ = false;
 };
 
 } // namespace misra

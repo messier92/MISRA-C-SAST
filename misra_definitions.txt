@@ -4,6 +4,7 @@ MISRA-0-1-6 — Unused Assignments
 MISRA-0-1-7 — Ignored Return Values
 MISRA-0-1-8 — Side-Effect-Free Functions
 MISRA-0-1-9 — Dead Operations
+MISRA-0-1-10 — Unused Defined Functions
 MISRA-2-10-1 — Typographically Unambiguous Identifiers
 MISRA-2-10-2 — Identifier Hiding Across Nested Scopes
 MISRA-2-10-3 — Unique `typedef` Identifiers
@@ -27,6 +28,7 @@ MISRA-7-3-1 — Global Namespace Declarations
 MISRA-9-3-1 — `const` Member Functions Returning Non-`const` Pointers or References to Class Data
 MISRA-9-3-3 — Member Functions That Can Be Made `static` or `const`
 MISRA-9-5-1 — Unions Shall Not Be Used
+MISRA-11-0-1 — Member Data in Non-POD Class Types Shall Be Private
 MISRA-15-3-5 — Class Type Exceptions Shall Be Caught by Reference
 MISRA-15-3-6 — Exception Handlers Ordered from Most-Derived to Base Class 
 MISRA-15-3-7 — Ellipsis (`catch-all`) Handler Shall Occur Last
@@ -34,3 +36,4 @@ MISRA-15-5-1 — Class Destructors Shall Not Exit with an Exception
 MISRA-16-0-1 — `#include` Directives Preceded Only by Preprocessor Directives or Comments
 MISRA-16-0-6 — Parenthesization of Function-Like Macro Parameters
 MISRA-16-2-1 — `#define` and `#ifndef` Directives Used Only for Include Guards
+MISRA-18-4-1 — Dynamic Heap Memory Allocation Shall Not Be Used

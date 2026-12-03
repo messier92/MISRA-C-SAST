@@ -26,6 +26,7 @@
 #include "rules/Rule0/Rule017.h"
 #include "rules/Rule0/Rule018.h"
 #include "rules/Rule0/Rule019.h"
+#include "rules/Rule0/Rule0110.h"
 #include "rules/Rule2/Rule2101.h"
 #include "rules/Rule2/Rule2102.h"
 #include "rules/Rule2/Rule2103.h"
@@ -49,6 +50,7 @@
 #include "rules/Rule9/Rule931.h"
 #include "rules/Rule9/Rule933.h"
 #include "rules/Rule9/Rule951.h"
+#include "rules/Rule11/Rule1101.h"
 #include "rules/Rule15/Rule1535.h"
 #include "rules/Rule15/Rule1536.h"
 #include "rules/Rule15/Rule1537.h"
@@ -56,6 +58,7 @@
 #include "rules/Rule16/Rule1601.h"
 #include "rules/Rule16/Rule1606.h"
 #include "rules/Rule16/Rule1621.h"
+#include "rules/Rule18/Rule1841.h"
 // Add more: #include "rules/RuleXYZ.h"
 
 #include "clang/Tooling/ArgumentsAdjusters.h"
@@ -341,6 +344,7 @@ static void createRules(std::vector<std::unique_ptr<misra::Rule>>& rules) {
     rules.push_back(std::make_unique<misra::Rule017>());
     rules.push_back(std::make_unique<misra::Rule018>());
     rules.push_back(std::make_unique<misra::Rule019>());
+    rules.push_back(std::make_unique<misra::Rule0110>());
     rules.push_back(std::make_unique<misra::Rule2101>());
     rules.push_back(std::make_unique<misra::Rule2102>());
     rules.push_back(std::make_unique<misra::Rule2103>());
@@ -364,6 +368,7 @@ static void createRules(std::vector<std::unique_ptr<misra::Rule>>& rules) {
     rules.push_back(std::make_unique<misra::Rule931>());
     rules.push_back(std::make_unique<misra::Rule933>());
     rules.push_back(std::make_unique<misra::Rule951>());
+    rules.push_back(std::make_unique<misra::Rule1101>());
     rules.push_back(std::make_unique<misra::Rule1535>());
     rules.push_back(std::make_unique<misra::Rule1536>());
     rules.push_back(std::make_unique<misra::Rule1537>());
@@ -371,6 +376,7 @@ static void createRules(std::vector<std::unique_ptr<misra::Rule>>& rules) {
     rules.push_back(std::make_unique<misra::Rule1601>());
     rules.push_back(std::make_unique<misra::Rule1606>());
     rules.push_back(std::make_unique<misra::Rule1621>());
+    rules.push_back(std::make_unique<misra::Rule1841>());
 }
 
 struct FileAnalysisResult {

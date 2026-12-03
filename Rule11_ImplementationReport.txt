@@ -1,0 +1,125 @@
+## Implementation Report: `Rule11` Static Analysis Rules
+
+### 1. Rules Implemented (Implementation Summary)
+
+- **MISRA-11-0-1 — Member Data in Non-POD Class Types Shall Be Private ([`Rule1101`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule11/Rule1101.cpp)):**
+  - **Clang AST Nodes & Matching:** Matches complete `CXXRecordDecl` definitions via `cxxRecordDecl(isDefinition()).bind("record")`, covering top-level classes and structs, derived classes, nested classes, local classes, and concrete template instantiations (`ClassTemplateSpecializationDecl`).
+  - **Record Filtering:** Skips implicit compiler-synthesized records (`isImplicit()`), lambdas (`isLambda()`), unions (`isUnion()`, already prohibited by `MISRA-9-5-1`), anonymous structs/unions (`isAnonymousStructOrUnion()`, evaluated through their enclosing class's `IndirectFieldDecl` entries), invalid records (`isInvalidDecl()`), uninstantiated dependent class templates (`isDependentContext()`), and non-project declarations (`Rule::isProjectLocation`).
+  - **POD Classification Methodology:** Determines POD status directly using Clang's standard-compliant `ASTContext::getRecordType(rd).isPODType(ctx)`:
+    - Under `-std=c++11` / `-std=c++14` / `-std=c++17`+, `QualType::isPODType` delegates to `QualType::isCXX11PODType`, verifying that the class is both trivial (`CXXRecordDecl::isTrivial()`) and standard-layout (`CXXRecordDecl::isStandardLayout()`), recursively accounting for base classes, virtual functions, special member functions, access-control uniformity, and non-static data member types.
+    - Under `-std=c++98` / `-std=c++03`, `QualType::isPODType` delegates to `QualType::isCXX98PODType` (`CXXRecordDecl::isPOD()`).
+    - POD class/struct types return immediately without flagging any of their data members.
+  - **Access-Control Detection Logic & Member Filtering:**
+    - Iterates over non-static data members via `CXXRecordDecl::fields()` (`FieldDecl`), naturally excluding member functions (`CXXMethodDecl`), static data members (`VarDecl`), `typedef`/`using` aliases, nested `enum`s, and `friend` declarations.
+    - Skips implicit compiler-generated fields (`isImplicit()`) and unnamed padding bit-fields (`isUnnamedBitfield()`).
+    - Evaluates each member's effective access specifier via `FieldDecl::getAccess()`, which accurately resolves both explicit labels (`public:`, `protected:`, `private:`) and C++ implicit defaults (`class` -> `AS_private`, `struct` -> `AS_public`).
+    - Flags `AS_public` and `AS_protected` non-static data members in non-POD classes/structs; ignores `AS_private` members.
+    - Also inspects `IndirectFieldDecl` entries in `CXXRecordDecl::decls()` so members of anonymous structs/unions inside non-POD classes are checked against the enclosing class's effective access specifier (`ifd->getAccess()`), preventing false positives on `private:` anonymous structs/unions while flagging `public:`/`protected:` ones.
+
+---
+
+### 2. Files Changed
+
+| File | Purpose |
+| :--- | :--- |
+| [Rule1101.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule11/Rule1101.h) / [Rule1101.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule11/Rule1101.cpp) | Implemented Rule 11-0-1 checker using `CXXRecordDecl`, `FieldDecl`, `IndirectFieldDecl`, `AccessSpecifier`, and `QualType::isPODType(ASTContext&)`. |
+| [main.cpp](file:///c:/Users/HanLo/Projects/misra/src/main.cpp) | Included `rules/Rule11/Rule1101.h` and registered `Rule1101` in `createRules()`. |
+| [CMakeLists.txt](file:///c:/Users/HanLo/Projects/misra/CMakeLists.txt) | Added `src/rules/Rule11/Rule1101.cpp` to `MISRA_SOURCES` and `${CMAKE_SOURCE_DIR}/src/rules/Rule11` to `target_include_directories`. |
+| [ViolationStore.cpp](file:///c:/Users/HanLo/Projects/misra/src/ViolationStore.cpp) | Added `case 11: return 6;` in `getRulePrecedenceRank` (so Rule 11-0-1 is not masked on member declaration lines by lower-priority rules such as `MISRA-0-1-3` or `MISRA-2-10-1`) and registered `MISRA-11-0-1` in `kRuleDefinitions`. |
+| [misra_definitions.txt](file:///c:/Users/HanLo/Projects/misra/misra_definitions.txt) / [run_misra_ci.ps1](file:///c:/Users/HanLo/Projects/misra/run_misra_ci.ps1) / [README.md](file:///c:/Users/HanLo/Projects/misra/README.md) | Added canonical Rule 11-0-1 definition (`Member Data in Non-POD Class Types Shall Be Private`) and updated rule count/documentation. |
+| [Rule1101_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule11/Rule1101_Noncompliant.cpp) | Added comprehensive noncompliant test suite covering public/protected data members in non-POD classes, classes with constructors, mixed private/public access classes, structs with non-POD data members, structs with constructors, derived non-POD classes, nested non-POD classes, and polymorphic classes with protected data. |
+| [Rule1101_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule11/Rule1101_Compliant.cpp) | Added comprehensive compliant test suite covering POD structs/classes, private data in non-POD classes, default-private `class`, explicit-private `struct`, member-function-only classes, public static members/types/enums, POD and non-POD inheritance, nested POD structs, and POD class template instantiations. |
+| [Rule1841_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule18/Rule1841_Compliant.cpp) | Encapsulated `SensorData::reading_` as `private` with `getReading()` so the compliant Rule 18 test fixture remains compliant under `MISRA-11-0-1` as well. |
+| [ViolationStorePrecedenceTest.cpp](file:///c:/Users/HanLo/Projects/misra/tests/ViolationStorePrecedenceTest.cpp) | Added `testRule1101MetadataAndPrecedence()` verifying Rule 11-0-1 definition lookup, normalization, and same-line precedence over `MISRA-0-1-3` and `MISRA-2-10-1`. |
+
+---
+
+### 3. Integration & Build Verification
+
+- **Registration & Lifecycle:**
+  - `Rule1101` is instantiated in `createRules()` ([main.cpp](file:///c:/Users/HanLo/Projects/misra/src/main.cpp)) and registered in `ViolationStore`.
+  - During `MisraConsumer::HandleTranslationUnit`, `Rule1101` matches every complete `CXXRecordDecl` definition, classifies POD vs. non-POD via `QualType::isPODType(ASTContext&)`, inspects effective access levels on non-static data members, and reports findings via `Rule::report()` into `ViolationStore`.
+- **Build Commands Executed:**
+  ```powershell
+  cmake --build build
+  Copy-Item -Force build\Release\misra_checker.exe build\Release\Release\misra_checker.exe
+  Copy-Item -Force build\Release\violation_store_test.exe build\Release\Release\violation_store_test.exe
+  ```
+  - **Result:** Succeeded with exit code `0` (`misra_checker.exe` and `violation_store_test.exe` built cleanly with 0 warnings and 0 errors, and synced to `build\Release\Release\`).
+
+---
+
+### 4. Tests Executed
+
+```powershell
+# Build project in Release configuration and run CTest unit tests
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+# Run individual Rule11 test fixtures (C++17 and C++03 standard modes)
+.\build\Release\misra_checker.exe tests\Rule11\Rule1101.cpp -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule11\Rule1101.cpp -- -std=c++03
+.\build\Release\misra_checker.exe tests\Rule11\Rule1101_Noncompliant.cpp -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule11\Rule1101_Compliant.cpp -- -std=c++17
+
+# Run complete Rule11 directory-scanning workflow (CLI & CI wrapper)
+.\build\Release\misra_checker.exe tests\Rule11 -- -std=c++17
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 -ScanDir "tests\Rule11"
+
+# Run regression suites across all existing rule groups
+.\build\Release\misra_checker.exe tests\Rule0 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule2 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule3 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule5 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule6 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule7 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule9 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule15 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule16 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule18 --jobs=1 -- -std=c++17
+```
+
+---
+
+### 5. Test Results
+
+- **Passed (15 / 15 test suites):**
+  - [Rule1101.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule11/Rule1101.cpp) (`-std=c++17` and `-std=c++03`): **PASS** — Expected **2**, Actual **2** `MISRA-11-0-1` violations at the exact `// Noncompliant` lines:
+    - Line 31: `Public data member 'x' in non-POD class 'nonPOD' shall be private [MISRA-11-0-1]`
+    - Line 33: `Protected data member 'y' in non-POD class 'nonPOD' shall be private [MISRA-11-0-1]`
+    - Line 35 (`private: int z;`) and all member function declarations (lines 25-30) unflagged; 0 false positives, 0 unrelated violations.
+  - [Rule1101_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule11/Rule1101_Noncompliant.cpp): **PASS** — Expected **12**, Actual **12** `MISRA-11-0-1` violations at the exact `// Noncompliant` lines:
+    - Line 26: `NonPodAccessLevels::pubVal` (`public`)
+    - Line 28: `NonPodAccessLevels::protVal` (`protected`)
+    - Line 37: `WithConstructor::value` (`public`)
+    - Line 38: `WithConstructor::secondary` (`public`)
+    - Line 47: `MixedAccessClass::exposed` (`public` in mixed-access non-standard-layout class)
+    - Line 55: `StructWithNonPodMember::nestedNonPod` (implicit `public` in non-POD `struct`)
+    - Line 56: `StructWithNonPodMember::publicScalar` (implicit `public` in non-POD `struct`)
+    - Line 61: `StructWithCtor::implicitPublic` (implicit `public` in `struct` with constructor)
+    - Line 73: `DerivedNonPod::derivedPublic` (implicit `public` in derived non-POD `struct`; `PodBase::baseData` on line 69 correctly unflagged)
+    - Line 75: `DerivedNonPod::derivedProtected` (`protected` in derived non-POD `struct`)
+    - Line 89: `InnerNonPod::innerPublic` (`public` in nested non-POD class; `OuterPodWithNestedNonPod::outerPodField` on line 83 correctly unflagged)
+    - Line 100: `PolymorphicBase::protectedState` (`protected` in polymorphic class)
+    - 0 false positives, 0 missed violations, 0 duplicate diagnostics.
+  - [Rule1101_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule11/Rule1101_Compliant.cpp): **PASS** — Expected **0**, Actual **0** violations across all 39 rules (exit code `0`). Confirmed POD structs/classes, default-private non-POD classes, explicit-private non-POD structs, member-function-only classes, static data members/typedefs/enums, empty-base POD inheritance, encapsulated non-POD inheritance, nested POD structs, and POD template instantiations are all unflagged.
+  - **Directory-Scanning Workflow (`tests\Rule11` via `misra_checker.exe` and `run_misra_ci.ps1`):** **PASS** — Both CLI and CI wrapper scanned all 3 files (`Rule1101.cpp`, `Rule1101_Compliant.cpp`, `Rule1101_Noncompliant.cpp`), reporting exactly **14** `MISRA-11-0-1` violations (`2` + `12` + `0`), accurate file grouping, and 0 unrelated or duplicate diagnostics.
+  - **`ViolationStorePrecedenceTest` (`ctest`):** **PASS** — 100% passed (14/14 unit test cases including `testRule1101MetadataAndPrecedence`).
+  - **Regression Suites (`tests\Rule0` through `tests\Rule18`):** **PASS** — 0 `MISRA-11-0-1` false positives across all existing rule groups (`Rule0`: 12, `Rule2`: 11, `Rule3`: 10, `Rule5`: 9, `Rule6`: 4, `Rule7`: 4, `Rule9`: 6, `Rule15`: 7, `Rule16`: 3, `Rule18`: 12).
+- **Failed:** 0
+- **Blocked:** 0
+
+---
+
+### 6. Known Limitations & Code Review Notes
+
+- **C++ Standard POD Semantics (`-std=c++17` vs. `-std=c++03`):** Because `Rule1101` uses `QualType::isPODType(ASTContext&)`, POD classification strictly follows the active C++ standard passed to the compiler frontend. Under C++11/14/17 (`-std=c++17`), a trivial standard-layout class whose non-static data members are *all* `protected` (with no user-provided special members, no virtual functions, and no mixed access specifiers) qualifies as POD per C++17 `[class]/10` (`std::is_pod`), whereas under `-std=c++03` it is non-POD and flagged.
+- **Uninstantiated Class Templates:** Dependent class templates (`rd->isDependentContext()`) are skipped until instantiated because whether a template class is POD depends on its template arguments (for example, `template <typename T> struct Pair { T first; T second; };` is POD for `Pair<int>` and non-POD for `Pair<std::string>`). Concrete template instantiations (`ClassTemplateSpecializationDecl`) are fully checked.
+- **Static Data Members:** Following MISRA C++:2008 Rule 11-0-1's instance-data encapsulation scope, `Rule1101` evaluates non-static data members (`FieldDecl` and `IndirectFieldDecl`) and does not flag `static` data members (`VarDecl`) or member functions (`CXXMethodDecl`).
+
+---
+
+### 7. Outstanding Issues & Dependencies
+
+- **Unresolved Issues:** None. `Rule1101` (`MISRA-11-0-1`) is implemented, integrated, built, and verified across `tests/Rule11`, CTest unit tests, CI wrapper workflow, and all existing rule suites (`Rule0` through `Rule18`).
+- **New Dependencies:** None. Only existing Clang (`clangAST`, `clangASTMatchers`, `clangBasic`) and C++17 standard library facilities were used.

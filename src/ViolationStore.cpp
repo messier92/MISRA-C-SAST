@@ -945,27 +945,31 @@ void ViolationStore::evaluateExclusionsAndPrecedence(
 // ── Precedence resolution ──────────────────────────────────────
 
 int ViolationStore::getRulePrecedenceRank(const std::string& ruleId) {
-    // Precedence order from highest (1) to lowest (9):
-    // 1. Rule 15
-    // 2. Rule 5
-    // 3. Rule 3
-    // 4. Rule 16
-    // 5. Rule 7
-    // 6. Rule 9
-    // 7. Rule 2
-    // 8. Rule 6
-    // 9. Rule 0
+    // Precedence order from highest (1) to lowest (11):
+    //  1. Rule 15
+    //  2. Rule 18
+    //  3. Rule 5
+    //  4. Rule 3
+    //  5. Rule 16
+    //  6. Rule 7
+    //  7. Rule 9
+    //  8. Rule 11
+    //  9. Rule 2
+    // 10. Rule 6
+    // 11. Rule 0
     switch (extractRuleGroup(ruleId)) {
         case 15: return 1;
-        case 5:  return 2;
-        case 3:  return 3;
-        case 16: return 4;
-        case 7:  return 5;
-        case 9:  return 6;
-        case 2:  return 7;
-        case 6:  return 8;
-        case 0:  return 9;
-        default: return 10;
+        case 18: return 2;
+        case 5:  return 3;
+        case 3:  return 4;
+        case 16: return 5;
+        case 7:  return 6;
+        case 9:  return 7;
+        case 11: return 8;
+        case 2:  return 9;
+        case 6:  return 10;
+        case 0:  return 11;
+        default: return 12;
     }
 }
 
@@ -1042,6 +1046,7 @@ std::string ViolationStore::getRuleDefinition(const std::string& ruleId) {
         {"MISRA-0-1-7",  "Ignored Return Values"},
         {"MISRA-0-1-8",  "Side-Effect-Free Functions"},
         {"MISRA-0-1-9",  "Dead Operations"},
+        {"MISRA-0-1-10", "Unused Defined Functions"},
         {"MISRA-2-10-1", "Typographically Unambiguous Identifiers"},
         {"MISRA-2-10-2", "Identifier Hiding Across Nested Scopes"},
         {"MISRA-2-10-3", "Unique `typedef` Identifiers"},
@@ -1065,13 +1070,15 @@ std::string ViolationStore::getRuleDefinition(const std::string& ruleId) {
         {"MISRA-9-3-1",  "`const` Member Functions Returning Non-`const` Pointers or References to Class Data"},
         {"MISRA-9-3-3",  "Member Functions That Can Be Made `static` or `const`"},
         {"MISRA-9-5-1",  "Unions Shall Not Be Used"},
+        {"MISRA-11-0-1", "Member Data in Non-POD Class Types Shall Be Private"},
         {"MISRA-15-3-5", "Class Type Exceptions Shall Be Caught by Reference"},
         {"MISRA-15-3-6", "Exception Handlers Ordered from Most-Derived to Base Class"},
         {"MISRA-15-3-7", "Ellipsis (`catch-all`) Handler Shall Occur Last"},
         {"MISRA-15-5-1", "Class Destructors Shall Not Exit with an Exception"},
         {"MISRA-16-0-1", "`#include` Directives Preceded Only by Preprocessor Directives or Comments"},
         {"MISRA-16-0-6", "Parenthesization of Function-Like Macro Parameters"},
-        {"MISRA-16-2-1", "`#define` and `#ifndef` Directives Used Only for Include Guards"}
+        {"MISRA-16-2-1", "`#define` and `#ifndef` Directives Used Only for Include Guards"},
+        {"MISRA-18-4-1", "Dynamic Heap Memory Allocation Shall Not Be Used"}
     };
 
     std::string lookupKey = ruleId;

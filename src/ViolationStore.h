@@ -80,7 +80,7 @@ public:
     bool isFalsePositiveViolation(const Violation& v,
                                   std::string* outJustification = nullptr) const;
 
-    /// Returns the precedence rank (1 = highest, 9 = lowest) for a rule ID.
+    /// Returns the precedence rank (1 = highest, 11 = lowest) for a rule ID.
     static int getRulePrecedenceRank(const std::string& ruleId);
 
     /// Returns true if `lhs` takes reporting precedence over `rhs` on the same line.

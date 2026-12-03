@@ -1,3 +1,4 @@
+#include "GlobalSymbolDatabase.h"
 #include "ViolationStore.h"
 
 #include <cstdlib>
@@ -38,24 +39,32 @@ Violation makeViolation(const std::string& file,
     return v;
 }
 
-/// 1. Test full precedence chain across all 9 rule groups:
-///    15 > 5 > 3 > 16 > 7 > 9 > 2 > 6 > 0
+/// 1. Test full precedence chain across all 11 rule groups:
+///    15 > 18 > 5 > 3 > 16 > 7 > 9 > 11 > 2 > 6 > 0
 void testRuleGroupPrecedenceOrder() {
     const std::vector<std::string> orderedRules = {
         "MISRA-15-3-5",
+        "MISRA-18-4-1",
         "MISRA-5-2-4",
         "MISRA-3-2-2",
         "MISRA-16-0-1",
         "MISRA-7-1-1",
         "MISRA-9-3-1",
+        "MISRA-11-0-1",
         "MISRA-2-10-1",
         "MISRA-6-2-1",
         "MISRA-0-1-6",
     };
 
+    for (size_t i = 0; i < orderedRules.size(); ++i) {
+        REQUIRE(ViolationStore::getRulePrecedenceRank(orderedRules[i]) ==
+                static_cast<int>(i + 1));
+    }
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-99-9-9") == 12);
+
     for (size_t i = 0; i + 1 < orderedRules.size(); ++i) {
         REQUIRE(ViolationStore::getRulePrecedenceRank(orderedRules[i]) <
-               ViolationStore::getRulePrecedenceRank(orderedRules[i + 1]));
+                ViolationStore::getRulePrecedenceRank(orderedRules[i + 1]));
     }
 
     // Verify pairwise conflicts between every pair of rule groups (excluding 0-1-x vs 6-6-5).
@@ -762,6 +771,129 @@ void testFileGroupedFindingsPresentation() {
     REQUIRE(excludedSec.find("[MISRA-5-3-1]", first531 + 1) == std::string::npos);
 }
 
+/// 12. Test MISRA-0-1-10 rule definition, precedence, and cross-TU GlobalSymbolDatabase
+///     unused-function evaluation.
+void testRule0110GlobalEvaluationAndMetadata() {
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA-0-1-10") == "Unused Defined Functions");
+    REQUIRE(ViolationStore::normalizeRuleId("MISRA-0-1-10") == "MISRA 0-1-10");
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-0-1-10") == 11);
+
+    // Verify Rule 0-1-x over Rule 6-6-5 exception also applies to MISRA-0-1-10.
+    {
+        ViolationStore store("");
+        store.addViolation(makeViolation("r0110.cpp", 10, 1, "MISRA-6-6-5"));
+        store.addViolation(makeViolation("r0110.cpp", 10, 1, "MISRA-0-1-10"));
+        store.applyPrecedence();
+        REQUIRE(store.getViolations().size() == 1);
+        REQUIRE(store.getViolations()[0].ruleId == "MISRA-0-1-10");
+    }
+
+    // Cross-TU project with main(): called function and overload must NOT be flagged,
+    // while uncalled external function and uncalled overload MUST be flagged.
+    {
+        ViolationStore store("C:\\proj");
+        misra::GlobalSymbolDatabase db;
+        db.markHasMain();
+
+        misra::GlobalSymbolDatabase::FunctionDefRecord usedDef;
+        usedDef.signatureKey = "compute(int)";
+        usedDef.displayName  = "compute";
+        usedDef.file         = "C:\\proj\\math.cpp";
+        usedDef.line         = 5;
+        usedDef.col          = 5;
+        db.addFunctionDefinition(usedDef);
+
+        misra::GlobalSymbolDatabase::FunctionDefRecord unusedOverload;
+        unusedOverload.signatureKey = "compute(double)";
+        unusedOverload.displayName  = "compute";
+        unusedOverload.file         = "C:\\proj\\math.cpp";
+        unusedOverload.line         = 10;
+        unusedOverload.col          = 8;
+        db.addFunctionDefinition(unusedOverload);
+
+        misra::GlobalSymbolDatabase::FunctionDefRecord unusedFn;
+        unusedFn.signatureKey = "helper()";
+        unusedFn.displayName  = "helper";
+        unusedFn.file         = "C:\\proj\\util.cpp";
+        unusedFn.line         = 14;
+        unusedFn.col          = 6;
+        db.addFunctionDefinition(unusedFn);
+
+        db.addFunctionReference("compute(int)");
+        db.evaluateAll(store);
+        store.applyPrecedence();
+
+        REQUIRE(store.getViolations().size() == 2);
+        REQUIRE(store.getViolations()[0].ruleId == "MISRA-0-1-10");
+        REQUIRE(store.getViolations()[0].line == 10);
+        REQUIRE(store.getViolations()[1].ruleId == "MISRA-0-1-10");
+        REQUIRE(store.getViolations()[1].line == 14);
+    }
+
+    // Library project without main(): external-linkage functions must NOT be flagged.
+    {
+        ViolationStore store("C:\\lib");
+        misra::GlobalSymbolDatabase db;
+        misra::GlobalSymbolDatabase::FunctionDefRecord apiFn;
+        apiFn.signatureKey = "exportedApi(int)";
+        apiFn.displayName  = "exportedApi";
+        apiFn.file         = "C:\\lib\\api.cpp";
+        apiFn.line         = 3;
+        apiFn.col          = 5;
+        db.addFunctionDefinition(apiFn);
+
+        db.evaluateAll(store);
+        store.applyPrecedence();
+        REQUIRE(store.getViolations().empty());
+    }
+}
+
+/// 13. Test MISRA-18-4-1 metadata, normalization, and same-line precedence.
+void testRule1841MetadataAndPrecedence() {
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA-18-4-1") ==
+            "Dynamic Heap Memory Allocation Shall Not Be Used");
+    REQUIRE(ViolationStore::normalizeRuleId("MISRA-18-4-1") == "MISRA 18-4-1");
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-15-3-5") <
+            ViolationStore::getRulePrecedenceRank("MISRA-18-4-1"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-18-4-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-5-2-4"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-18-4-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-7-1-1"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-18-4-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-2-10-2"));
+
+    ViolationStore store("");
+    store.addViolation(makeViolation("heap.cpp", 44, 8, "MISRA-7-1-1",
+                                     "Variable 'ptr' is not modified [MISRA-7-1-1]"));
+    store.addViolation(makeViolation("heap.cpp", 44, 14, "MISRA-18-4-1",
+                                     "Dynamic heap memory allocation using 'new' operator is prohibited [MISRA-18-4-1]"));
+    store.applyPrecedence();
+    REQUIRE(store.getViolations().size() == 1);
+    REQUIRE(store.getViolations()[0].ruleId == "MISRA-18-4-1");
+}
+
+/// 14. Test MISRA-11-0-1 metadata, normalization, and same-line precedence.
+void testRule1101MetadataAndPrecedence() {
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA-11-0-1") ==
+            "Member Data in Non-POD Class Types Shall Be Private");
+    REQUIRE(ViolationStore::normalizeRuleId("MISRA-11-0-1") == "MISRA 11-0-1");
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-9-3-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-11-0-1"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-11-0-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-2-10-1"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA-11-0-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-0-1-3"));
+
+    ViolationStore store("");
+    store.addViolation(makeViolation("nonpod.cpp", 31, 7, "MISRA-0-1-3",
+                                     "Member variable 'x' is declared but never read or written."));
+    store.addViolation(makeViolation("nonpod.cpp", 31, 7, "MISRA-11-0-1",
+                                     "Public data member 'x' in non-POD class 'nonPOD' shall be private [MISRA-11-0-1]"));
+    store.applyPrecedence();
+    REQUIRE(store.getViolations().size() == 1);
+    REQUIRE(store.getViolations()[0].ruleId == "MISRA-11-0-1");
+}
+
 } // namespace
 
 int main() {
@@ -776,6 +908,9 @@ int main() {
     testQtFalsePositiveExclusionsAndAuditableReport();
     testHtmlReportStructureAndEscaping();
     testFileGroupedFindingsPresentation();
+    testRule0110GlobalEvaluationAndMetadata();
+    testRule1841MetadataAndPrecedence();
+    testRule1101MetadataAndPrecedence();
 
     std::cout << "All ViolationStore precedence tests passed successfully.\n";
     return 0;

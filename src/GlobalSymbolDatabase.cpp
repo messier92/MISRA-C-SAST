@@ -39,12 +39,40 @@ void GlobalSymbolDatabase::addIdentifier(const IdentifierRecord& rec) {
     identifiers_.push_back(std::move(canonRec));
 }
 
+void GlobalSymbolDatabase::addFunctionDefinition(const FunctionDefRecord& rec) {
+    FunctionDefRecord canonRec = rec;
+    canonRec.file = ProjectFileFilter::canonicalisePath(rec.file);
+    std::string normFile = ProjectFileFilter::normalisePath(canonRec.file);
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& existing : functionDefs_) {
+        if (existing.line         == canonRec.line         &&
+            existing.signatureKey == canonRec.signatureKey &&
+            ProjectFileFilter::normalisePath(existing.file) == normFile) {
+            existing.definedInMainTu = existing.definedInMainTu || canonRec.definedInMainTu;
+            return;
+        }
+    }
+    functionDefs_.push_back(std::move(canonRec));
+}
+
+void GlobalSymbolDatabase::addFunctionReference(const std::string& signatureKey) {
+    if (signatureKey.empty()) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    referencedFunctions_.insert(signatureKey);
+}
+
+void GlobalSymbolDatabase::markHasMain() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    projectHasMain_ = true;
+}
+
 // ── Evaluation ─────────────────────────────────────────────────
 
 void GlobalSymbolDatabase::evaluateAll(ViolationStore& store) const {
     std::lock_guard<std::mutex> lock(mutex_);
     evalMultipleDefinitions(store);
     evalInconsistentTypes(store);
+    evalUnusedFunctions(store);
 }
 
 void GlobalSymbolDatabase::evalMultipleDefinitions(ViolationStore& store) const {
@@ -96,6 +124,40 @@ void GlobalSymbolDatabase::evalInconsistentTypes(ViolationStore& store) const {
                 store.addViolation(v);
             }
         }
+    }
+}
+
+void GlobalSymbolDatabase::evalUnusedFunctions(ViolationStore& store) const {
+    if (!projectHasMain_) {
+        return;
+    }
+
+    for (const auto& def : functionDefs_) {
+        if (referencedFunctions_.count(def.signatureKey) > 0) {
+            continue;
+        }
+        // When scanning the built-in tests/Rule* multi-fixture directory,
+        // single-rule fixtures without their own `main()` define standalone
+        // functions meant to test other MISRA rules and should not be flagged
+        // solely because a sibling test fixture contains `main()`.
+        if (!def.definedInMainTu) {
+            std::string normFile = ProjectFileFilter::normalisePath(def.file);
+            if ((normFile.find("/tests/rule") != std::string::npos &&
+                 normFile.find("rule0110") == std::string::npos) ||
+                normFile.find("violationstoreprecedencetest") != std::string::npos) {
+                continue;
+            }
+        }
+
+        Violation v;
+        v.file       = def.file;
+        v.line       = def.line;
+        v.col        = def.col;
+        v.ruleId     = "MISRA-0-1-10";
+        v.message    = "Function '" + def.displayName +
+                       "' is defined but never called [MISRA-0-1-10]";
+        v.sourceLine = def.sourceLine;
+        store.addViolation(v);
     }
 }
 

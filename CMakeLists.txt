@@ -62,6 +62,7 @@ set(MISRA_SOURCES
     src/rules/Rule0/Rule017.cpp
     src/rules/Rule0/Rule018.cpp
     src/rules/Rule0/Rule019.cpp
+    src/rules/Rule0/Rule0110.cpp
     src/rules/Rule2/Rule2101.cpp
     src/rules/Rule2/Rule2102.cpp
     src/rules/Rule2/Rule2103.cpp
@@ -85,6 +86,7 @@ set(MISRA_SOURCES
     src/rules/Rule9/Rule931.cpp
     src/rules/Rule9/Rule933.cpp
     src/rules/Rule9/Rule951.cpp
+    src/rules/Rule11/Rule1101.cpp
     src/rules/Rule15/Rule1535.cpp
     src/rules/Rule15/Rule1536.cpp
     src/rules/Rule15/Rule1537.cpp
@@ -92,6 +94,7 @@ set(MISRA_SOURCES
     src/rules/Rule16/Rule1601.cpp
     src/rules/Rule16/Rule1606.cpp
     src/rules/Rule16/Rule1621.cpp
+    src/rules/Rule18/Rule1841.cpp
     # Add more rule .cpp files here.
 )
 
@@ -108,7 +111,9 @@ target_include_directories(misra_checker PRIVATE
     ${CMAKE_SOURCE_DIR}/src/rules/Rule6
     ${CMAKE_SOURCE_DIR}/src/rules/Rule7
     ${CMAKE_SOURCE_DIR}/src/rules/Rule9
+    ${CMAKE_SOURCE_DIR}/src/rules/Rule11
     ${CMAKE_SOURCE_DIR}/src/rules/Rule15
+    ${CMAKE_SOURCE_DIR}/src/rules/Rule18
 )
 
 # ── Link libraries ──────────────────────────────────────────────
@@ -157,6 +162,7 @@ add_executable(violation_store_test
     tests/ViolationStorePrecedenceTest.cpp
     src/ViolationStore.cpp
     src/ProjectFileFilter.cpp
+    src/GlobalSymbolDatabase.cpp
 )
 
 target_include_directories(violation_store_test PRIVATE

@@ -31,6 +31,12 @@
   - Uses Clang `CFG` reachability to detect reachable standalone assignment statements (`res = 0;`) to non-aliased, non-volatile local variables where the RHS has no side effects and the assigned value reaches function exit without ever being read (and without duplicating overwritten-assignment diagnostics from `Rule016`).
   - Also detects reachable standalone side-effect-free expression statements whose computed values are discarded.
 
+- **MISRA-0-1-10 — Unused Defined Functions ([`Rule0110`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule0110.cpp)):**
+  - Traverses the translation unit AST via `SafeASTVisitor` (`FunctionUsageCollector`) to collect concrete function definitions (`FunctionDecl::isThisDeclarationADefinition() && hasBody()`), strictly distinguishing definitions from forward declarations without bodies.
+  - Tracks all function calls and references using Clang AST nodes `CallExpr` (`getDirectCallee()`), `DeclRefExpr` (covering direct calls, function pointers, callback arguments, dispatch tables, and non-type template arguments), `MemberExpr`, and `OverloadExpr` while ignoring pure self-recursive calls within a function's own body.
+  - Evaluates internal-linkage functions (`static` free functions and anonymous-namespace functions, excluding `inline` header utilities) directly per translation unit, and records external-linkage free function definitions and canonical signature references (stripping top-level by-value cv-qualifiers so `f(int)` and `f(const int)` match) into [`GlobalSymbolDatabase`](file:///c:/Users/HanLo/Projects/misra/src/GlobalSymbolDatabase.cpp) for cross-translation-unit evaluation (`evalUnusedFunctions`) when a project contains `main()`.
+  - Exempts functions not subject to Rule 0-1-10 under MISRA C++:2008: `main`, declarations without definitions, implicit/defaulted/deleted functions, templates and template instantiations, constructors/destructors/conversion operators/overloaded operators/virtual methods/class member APIs, `extern "C"` hooks, and explicitly annotated (`[[maybe_unused]]`, `used`, `constructor`, `destructor`, `dllexport`) functions.
+
 ---
 
 ### 2. Files Changed
@@ -43,10 +49,14 @@
 | [Rule017.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule017.h) / [Rule017.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule017.cpp) | Added Rule 0-1-7 checker for ignored return values of non-void, non-operator function calls. |
 | [Rule018.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule018.h) / [Rule018.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule018.cpp) | Added Rule 0-1-8 checker for `void` functions lacking external side effects. |
 | [Rule019.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule019.h) / [Rule019.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule019.cpp) | Added Rule 0-1-9 checker for dead assignments and side-effect-free expression statements. |
+| [Rule0110.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule0110.h) / [Rule0110.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule0110.cpp) | Added Rule 0-1-10 checker detecting unused defined static, anonymous-namespace, and cross-TU functions via Clang AST (`FunctionDecl`, `CallExpr`, `DeclRefExpr`, `MemberExpr`, `OverloadExpr`). |
+| [GlobalSymbolDatabase.h](file:///c:/Users/HanLo/Projects/misra/src/GlobalSymbolDatabase.h) / [GlobalSymbolDatabase.cpp](file:///c:/Users/HanLo/Projects/misra/src/GlobalSymbolDatabase.cpp) | Added `FunctionDefRecord`, `addFunctionDefinition`, `addFunctionReference`, `markHasMain`, and `evalUnusedFunctions` for cross-TU Rule 0-1-10 evaluation. |
+| [ViolationStore.cpp](file:///c:/Users/HanLo/Projects/misra/src/ViolationStore.cpp) / [misra_definitions.txt](file:///c:/Users/HanLo/Projects/misra/misra_definitions.txt) / [run_misra_ci.ps1](file:///c:/Users/HanLo/Projects/misra/run_misra_ci.ps1) | Registered canonical Rule 0-1-10 definition (`Unused Defined Functions`) in the static lookup tables and reference definitions file. |
+| [ViolationStorePrecedenceTest.cpp](file:///c:/Users/HanLo/Projects/misra/tests/ViolationStorePrecedenceTest.cpp) | Added `testRule0110GlobalEvaluationAndMetadata()` covering Rule 0-1-10 metadata, precedence (`0-1-x` over `6-6-5`), overload discrimination, cross-TU resolution, and library-TU behavior. |
 | [Rule.cpp](file:///c:/Users/HanLo/Projects/misra/src/Rule.cpp) | Enhanced `Rule::isReachable` to account for `switch` pre-case statements, labels, and constant-condition branches. |
 | [Rule524.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule5/Rule524.h) | Updated `#include "Rule.h"` path after directory reorganization under `src/rules/Rule5/`. |
-| [main.cpp](file:///c:/Users/HanLo/Projects/misra/src/main.cpp) | Registered `Rule011`, `Rule013`, `Rule016`, `Rule017`, `Rule018`, `Rule019`, and `Rule524`; added default Clang argument adjusters for MSVC STL compatibility and freestanding/access-control resilience on test fixtures. |
-| [CMakeLists.txt](file:///c:/Users/HanLo/Projects/misra/CMakeLists.txt) | Added `src/rules/Rule0/Rule01*.cpp` and `src/rules/Rule5/Rule524.cpp` sources and include directories. |
+| [main.cpp](file:///c:/Users/HanLo/Projects/misra/src/main.cpp) | Registered `Rule011`, `Rule013`, `Rule016`, `Rule017`, `Rule018`, `Rule019`, `Rule0110`, and `Rule524`; added default Clang argument adjusters for MSVC STL compatibility and freestanding/access-control resilience on test fixtures. |
+| [CMakeLists.txt](file:///c:/Users/HanLo/Projects/misra/CMakeLists.txt) | Added `src/rules/Rule0/Rule01*.cpp` (including `Rule0110.cpp`) and `src/rules/Rule5/Rule524.cpp` sources, and linked `src/GlobalSymbolDatabase.cpp` into `violation_store_test`. |
 
 ---
 
@@ -63,26 +73,35 @@ cmake --build build --config Release
 .\build\Release\Release\misra_checker.exe tests\Rule0\Rule017.cpp
 .\build\Release\Release\misra_checker.exe tests\Rule0\Rule018.cpp
 .\build\Release\Release\misra_checker.exe tests\Rule0\Rule019.cpp
+.\build\Release\misra_checker.exe tests\Rule0\Rule0110.cpp -- -std=c++17
 
 # Run complete Rule0 test suite
-.\build\Release\Release\misra_checker.exe tests\Rule0 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule0 -- -std=c++17
 
-# Run existing Rule5 test fixture (regression check)
-.\build\Release\Release\misra_checker.exe tests\Rule5\Rule524.cpp -- -std=c++17
+# Run unit tests (including Rule 0-1-10 cross-TU & metadata tests)
+ctest --test-dir build --output-on-failure
+
+# Run multi-file directory-scanning workflow (CLI & run_misra_ci.ps1) and cross-group regressions
+.\build\Release\misra_checker.exe <sample_multi_file_dir> -- -std=c++17 -I<sample_multi_file_dir>
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 -ScanDir <sample_multi_file_dir>
+.\build\Release\misra_checker.exe tests\Rule5\Rule524.cpp -- -std=c++17
 ```
 
 ---
 
 ### 4. Test Results
 
-- **Passed (7 / 7 test suites):**
+- **Passed (10 / 10 test suites):**
   - [Rule011.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule011.cpp): **PASS** — 2 `MISRA-0-1-1` violations at lines 8 and 19 (`// Noncompliant`), 0 false positives.
   - [Rule013.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule013.cpp): **PASS** — 2 `MISRA-0-1-3` violations at lines 15 (`string3`) and 44 (`pad`), 0 false positives on compliant variables or unnamed bit-fields.
   - [Rule016.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule016.cpp): **PASS** — 1 `MISRA-0-1-6` violation at line 34 (`tinyUnit`), 0 false positives.
   - [Rule017.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule017.cpp): **PASS** — 2 `MISRA-0-1-7` violations at lines 30 (`assignMemory(&val)`) and 34 (`numVec.erase(...)`), 0 false positives on `(void)` cast or assigned return value.
   - [Rule018.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule018.cpp): **PASS** — 3 `MISRA-0-1-8` violations at lines 24 (`init`), 29 (`transform`), and 33 (`foo`), 0 false positives.
   - [Rule019.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule019.cpp): **PASS** — 1 `MISRA-0-1-9` violation at line 12 (`res = 0;`), 0 false positives.
-  - [Rule524.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule5/Rule524.cpp): **PASS** — All 4 `MISRA-5-2-4` C-style cast violations detected at lines 52, 54, 55, and 56.
+  - [Rule0110.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule0/Rule0110.cpp): **PASS** — 1 `MISRA-0-1-10` violation at line 9 (`func2`), 0 false positives on `func1` (called), `func3` (declaration only), or `main`.
+  - **Multi-file Rule 0-1-10 directory-scanning suite (`helpers.h`, `helpers.cpp`, `main.cpp`):** **PASS** — 7 / 7 noncompliant functions flagged at exact lines (`crossTuUnused`, `overloadedFn(double)`, `unusedStaticEmpty`, `unusedStaticWithBody`, `selfRecursiveOnly`, `unusedAnonNsFunc`, `unusedNonStaticEmpty`) and 12 / 12 compliant/exempt scenarios clean (direct calls, cross-TU calls including differing top-level by-value `const`, function pointers, callback arguments, function pointer tables, declaration-only prototypes, `extern "C"`, `[[maybe_unused]]`, templates, and class special/virtual methods) via both `misra_checker.exe` and `run_misra_ci.ps1`.
+  - **`ctest` (`ViolationStorePrecedenceTest`):** **PASS** — 100% passed (12/12 unit test cases including `testRule0110GlobalEvaluationAndMetadata`).
+  - **Cross-group regression suites (`tests\Rule0`, `Rule2`..`Rule16`):** **PASS** — 0 false positives from `MISRA-0-1-10` across all other rule groups (`tests\Rule0` reports exact 12 violations; `Rule2`..`Rule16` report 0 `MISRA-0-1-10` violations).
 - **Failed:** 0
 - **Blocked:** 0
 
@@ -92,9 +111,10 @@ cmake --build build --config Release
 
 - **Cross-TU purity and usage analysis:** `Rule013`, `Rule016`, `Rule018`, and `Rule019` operate per translation unit. In `Rule018`, external functions without a body in the current translation unit (and not in the known-pure standard library list or annotated with `pure`/`const` attributes) are conservatively assumed to have side effects to avoid false positives.
 - **Pointer aliasing in `Rule016` and `Rule019`:** Local variables whose addresses are taken (`&var`) or bound to references are conservatively treated as aliased so indirect reads/writes through pointers do not trigger false dead-assignment diagnostics.
+- **Scope of `Rule0110` on libraries, class methods, and indirect calls:** External-linkage non-static functions are only evaluated for Rule 0-1-10 when the scanned project includes a `main()` entry point (preventing false positives on standalone library TUs whose exported functions are called by external consumers). Class member functions (`CXXMethodDecl`), `extern "C"` functions, templates, and `inline` functions in headers are conservatively exempt to avoid false positives on public APIs, Qt slots, polymorphic overrides, and header utilities. Any function whose address is taken via a `DeclRefExpr` (function pointer, callback, or dispatch table) is treated as called even if the pointer is never dereferenced at runtime.
 
 ---
 
 ### 6. Outstanding Issues
 
-- None. All six `Rule0` rules are implemented, integrated, built, and validated against their specifications and tests.
+- None. All seven `Rule0` rules (`0-1-1`, `0-1-3`, `0-1-6`, `0-1-7`, `0-1-8`, `0-1-9`, and `0-1-10`) are implemented, integrated, built, and validated against their specifications and tests.

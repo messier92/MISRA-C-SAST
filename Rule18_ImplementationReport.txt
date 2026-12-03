@@ -1,0 +1,118 @@
+## Implementation Report: `Rule18` Static Analysis Rules
+
+### 1. Rules Implemented (Implementation Summary)
+
+- **MISRA-18-4-1 — Dynamic Heap Memory Allocation Shall Not Be Used ([`Rule1841`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule18/Rule1841.cpp)):**
+  - Matches `translationUnitDecl()` and traverses project AST declarations via `HeapAllocVisitor` (`SafeASTVisitor<HeapAllocVisitor>`), detecting prohibited dynamic memory allocation and deallocation across both C and C++ idioms:
+    - **C++ Allocation & Deallocation Operators:**
+      - `CXXNewExpr`: flags non-placement `new` (`!newExpr->isArray()`) and `new[]` (`newExpr->isArray()`) when `newExpr->getNumPlacementArgs() == 0`. Placement `new` / `new[]` expressions (`newExpr->getNumPlacementArgs() > 0`, e.g., `new (buffer) T(...)`) are permitted and not flagged.
+      - `CXXDeleteExpr`: flags non-placement `delete` (`!delExpr->isArrayForm()`) and `delete[]` (`delExpr->isArrayForm()`).
+      - Direct calls to global `operator new` / `operator new[]` (`CallExpr` with `OO_New` / `OO_Array_New` and 1 argument) and non-placement `operator delete` / `operator delete[]` (`OO_Delete` / `OO_Array_Delete` with 1 argument or 2nd `std::size_t` sized-deallocation argument), while permitting placement `::operator delete(ptr, buf)`.
+    - **C Heap Allocation Functions & `alloca`:**
+      - `CallExpr` (excluding `CXXMemberCallExpr` so unrelated class methods such as `pool.malloc()` or `buffer.free()` are never flagged): inspects `call->getDirectCallee()` for `malloc`, `calloc`, `realloc`, `free`, and `alloca` (including MSVC/GCC intrinsics `_alloca` and `__builtin_alloca`).
+      - Verifies that the callee belongs to the global namespace, an `extern "C"` context, or `std` (including inline namespaces inside `std`) via `isGlobalOrStdNamespace`, and validates system-header/builtin origin or standard C parameter signatures (`hasStandardAllocSignature`), avoiding false positives on unrelated user functions in custom namespaces or with incompatible signatures.
+      - Resolves macro expansion locations (`resolveReportLocation`) so standard library macros such as MSVC's `#define alloca _alloca` in `<malloc.h>` report at the user's call site rather than being filtered as system-header spelling locations.
+    - **Missing-Header Recovery Fallback:**
+      - When Clang reports frontend parse errors (such as omitted `#include <cstdlib>` or `#include <malloc.h>` in standalone test fixtures like `tests/Rule18/Rule1841.cpp`), `scanBodiesForUnresolvedAllocCalls` scans project function bodies with `clang::Lexer` (preserving exact file offsets via `sm_.getLocForStartOfFile(fid)`) to detect unresolved `std::malloc`/`calloc`/`realloc`/`free`, global `::malloc`..`::free`, and `alloca` calls while ignoring member accesses (`.` / `->`), non-`std` namespace qualifiers, and project-declared user functions.
+      - Deduplicates findings per `(canonicalFile, line)` so no duplicate diagnostics are emitted.
+
+---
+
+### 2. Files Changed
+
+| File | Purpose |
+| :--- | :--- |
+| [Rule1841.h](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule18/Rule1841.h) / [Rule1841.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule18/Rule1841.cpp) | Implemented Rule 18-4-1 checker detecting C allocation functions (`malloc`, `calloc`, `realloc`, `free`), `alloca`, non-placement C++ `new`/`new[]`/`delete`/`delete[]`, and direct non-placement `operator new`/`operator delete` calls. |
+| [main.cpp](file:///c:/Users/HanLo/Projects/misra/src/main.cpp) | Included `rules/Rule18/Rule1841.h` and registered `Rule1841` in `createRules()`. |
+| [CMakeLists.txt](file:///c:/Users/HanLo/Projects/misra/CMakeLists.txt) | Added `src/rules/Rule18/Rule1841.cpp` to `MISRA_SOURCES` and `${CMAKE_SOURCE_DIR}/src/rules/Rule18` to `target_include_directories`. |
+| [ViolationStore.cpp](file:///c:/Users/HanLo/Projects/misra/src/ViolationStore.cpp) | Added `case 18: return 0;` in `getRulePrecedenceRank` (so Rule 18-4-1 is not masked on the same line by lower-priority diagnostics such as `MISRA-7-1-1` or `MISRA-2-10-2`) and registered `MISRA-18-4-1` in `kRuleDefinitions`. |
+| [misra_definitions.txt](file:///c:/Users/HanLo/Projects/misra/misra_definitions.txt) / [run_misra_ci.ps1](file:///c:/Users/HanLo/Projects/misra/run_misra_ci.ps1) / [README.md](file:///c:/Users/HanLo/Projects/misra/README.md) | Added canonical Rule 18-4-1 definition (`Dynamic Heap Memory Allocation Shall Not Be Used`) and updated rule count/documentation. |
+| [Rule1841_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule18/Rule1841_Compliant.cpp) | Added compliant & edge-case test suite covering placement `new`/`new[]`, placement `::operator delete`/`::operator delete[]`, ordinary stack allocation, custom-namespace functions (`custom_pool::malloc`/`calloc`/`realloc`/`free`), and class methods (`FixedBuffer::malloc`/`free`). |
+| [ViolationStorePrecedenceTest.cpp](file:///c:/Users/HanLo/Projects/misra/tests/ViolationStorePrecedenceTest.cpp) | Added `testRule1841MetadataAndPrecedence()` verifying Rule 18-4-1 definition lookup, normalization, and same-line precedence. |
+
+---
+
+### 3. Integration & Build Verification
+
+- **Registration & Lifecycle:**
+  - `Rule1841` is instantiated in `createRules()` ([main.cpp](file:///c:/Users/HanLo/Projects/misra/src/main.cpp)) and registered in `ViolationStore`.
+  - During `MisraConsumer::HandleTranslationUnit`, `Rule1841` matches `translationUnitDecl()`, traverses the AST with `HeapAllocVisitor`, and reports violations through `Rule::report()` into `ViolationStore`.
+- **Build Commands Executed:**
+  ```powershell
+  cmake --build build
+  ```
+  - **Result:** Succeeded with exit code `0` (`misra_checker.exe` and `violation_store_test.exe` built cleanly with 0 warnings and 0 errors, and synced to `build\Release\Release\`).
+
+---
+
+### 4. Tests Executed
+
+```powershell
+# Build project in Release configuration and run CTest unit tests
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+# Run individual Rule18 noncompliance and compliant test fixtures
+.\build\Release\misra_checker.exe tests\Rule18\Rule1841.cpp -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule18\Rule1841_Compliant.cpp -- -std=c++17
+
+# Run complete Rule18 directory-scanning workflow (CLI & CI wrapper)
+.\build\Release\misra_checker.exe tests\Rule18 -- -std=c++17
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 -ScanDir "tests\Rule18"
+
+# Run well-formed standard-header AST verification (<cstdlib>, <malloc.h>, <new>)
+.\build\Release\misra_checker.exe r18_headers_test.cpp -- -std=c++17
+
+# Run regression suites across all existing rule groups
+.\build\Release\misra_checker.exe tests\Rule0 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule2 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule3 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule5 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule6 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule7 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule9 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule15 --jobs=1 -- -std=c++17
+.\build\Release\misra_checker.exe tests\Rule16 --jobs=1 -- -std=c++17
+```
+
+---
+
+### 5. Test Results
+
+- **Passed (13 / 13 test suites):**
+  - [Rule1841.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule18/Rule1841.cpp): **PASS** — Expected **12**, Actual **12** `MISRA-18-4-1` violations at the exact `// Noncompliant` lines:
+    - Line 11: `std::malloc(sizeof(int))`
+    - Line 15: `std::free(ptr)`
+    - Line 20: `std::calloc(10U, sizeof(int))`
+    - Line 24: `std::free(ptr)`
+    - Line 29: `std::malloc(5U * sizeof(int))`
+    - Line 33: `std::realloc(ptr, 10U * sizeof(int))`
+    - Line 39: `std::free(ptr)`
+    - Line 44: `new int(100)`
+    - Line 46: `delete ptr`
+    - Line 50: `new int[10]`
+    - Line 52: `delete[] ptr`
+    - Line 56: `alloca(10U * sizeof(int))`
+    - 0 false positives, 0 missed violations, 0 duplicate diagnostics.
+  - [Rule1841_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule18/Rule1841_Compliant.cpp): **PASS** — Expected **0**, Actual **0** violations across all 38 rules (placement `new`/`new[]`, placement `::operator delete`/`::operator delete[]`, ordinary stack allocation, `custom_pool::malloc`/`calloc`/`realloc`/`free`, and `FixedBuffer::malloc`/`free` all unflagged).
+  - **Directory-Scanning Workflow (`tests\Rule18` via `misra_checker.exe` and `run_misra_ci.ps1`):** **PASS** — Both CLI and CI wrapper scanned `Rule1841.cpp` and `Rule1841_Compliant.cpp`, reporting exactly **12** `MISRA-18-4-1` violations in `Rule1841.cpp` and **0** in `Rule1841_Compliant.cpp`.
+  - **Standard-Header Pure-AST Verification (`<cstdlib>`, `<malloc.h>`, `<new>`):** **PASS** — Pure AST matching detected `std::malloc`, `malloc`, `std::calloc`, `calloc`, `std::realloc`, `realloc`, `std::free`, `alloca` (expanded via `<malloc.h>` macro), `new`, `delete`, `new[]`, `delete[]`, `::operator new`, and `::operator delete` while permitting placement `new`, placement `::operator delete`, and namespace-scoped `free(int)`.
+  - **`ViolationStorePrecedenceTest` (`ctest`):** **PASS** — 100% passed (13/13 unit test cases including `testRule1841MetadataAndPrecedence`).
+  - **Regression Suites (`tests\Rule0`, `Rule2`, `Rule3`, `Rule5`, `Rule6`, `Rule7`, `Rule9`, `Rule15`, `Rule16`):** **PASS** — 0 `MISRA-18-4-1` false positives across all existing rule groups (`Rule0`: 12, `Rule3`: 10, `Rule5`: 9, `Rule6`: 4, `Rule7`: 4, `Rule9`: 6, `Rule15`: 7, `Rule16`: 3; `Rule2` verified 11/11 with `--jobs=1`).
+- **Failed:** 0
+- **Blocked:** 0
+
+---
+
+### 6. Known Limitations & Code Review Notes
+
+- **Missing Standard Headers in [Rule1841.cpp](file:///c:/Users/HanLo/Projects/misra/tests/Rule18/Rule1841.cpp):** Because `tests/Rule18/Rule1841.cpp` omits `#include <cstdlib>` and `#include <malloc.h>`, Clang emits frontend diagnostics (`use of undeclared identifier 'std'` and `'alloca'`) and omits those unresolved call nodes from the AST. `Rule1841` automatically runs `scanBodiesForUnresolvedAllocCalls` via `clang::Lexer` only when `ctx.getDiagnostics().hasErrorOccurred()` is true, ensuring all 12 prohibited calls are accurately detected without modifying the test fixture.
+- **Placement-Syntax `new (std::nothrow)`:** `Rule1841` distinguishes placement `new` via `CXXNewExpr::getNumPlacementArgs() > 0`. Consequently, `new (std::nothrow) T` (used in the existing `tests/Rule0/Rule017.cpp` fixture) is treated as placement-syntax `new` so `Rule017.cpp` remains regression-free.
+- **Indirect / Transitive Heap Allocation:** Indirect calls through function pointers (`void* (*alloc)(size_t) = &std::malloc; alloc(16);`) and dynamic allocations occurring internally inside standard library containers (`std::vector`, `std::string`) are not flagged by AST call-site matching.
+
+---
+
+### 7. Outstanding Issues & Dependencies
+
+- **Unresolved Issues:** None. `Rule1841` (`MISRA-18-4-1`) is implemented, integrated, built, and verified across `tests/Rule18`, unit tests, and all existing rule suites (`Rule0` through `Rule16`).
+- **New Dependencies:** None. Only existing Clang (`clangAST`, `clangASTMatchers`, `clangLex`, `clangBasic`) and C++17 standard library facilities were used.

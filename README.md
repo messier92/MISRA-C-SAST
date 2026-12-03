@@ -2,7 +2,7 @@
 
 ## 1. Overview & Purpose
 
-`misra_checker` is a command-line static analysis tool that checks C++ source code against **36 MISRA C++:2008 coding guidelines** across 9 rule groups (`Rule 0`, `Rule 2`, `Rule 3`, `Rule 5`, `Rule 6`, `Rule 7`, `Rule 9`, `Rule 15`, and `Rule 16`).
+`misra_checker` is a command-line static analysis tool that checks C++ source code against **39 MISRA C++:2008 coding guidelines** across 11 rule groups (`Rule 0`, `Rule 2`, `Rule 3`, `Rule 5`, `Rule 6`, `Rule 7`, `Rule 9`, `Rule 11`, `Rule 15`, `Rule 16`, and `Rule 18`).
 
 Built on **Clang LibTooling** (`LLVM/Clang 18.1.8`), it parses translation units with the Clang C++ frontend, inspects the resulting Clang AST, CFG, and Preprocessor token streams (`PPCallbacks` / `Lexer`), and produces a consolidated compliance report.
 
@@ -92,8 +92,10 @@ cmake -B C:\path\to\my_cpp_repo\build -S C:\path\to\my_cpp_repo -DCMAKE_EXPORT_C
 .\build\Release\Release\misra_checker.exe tests\Rule6 -- -std=c++17
 .\build\Release\Release\misra_checker.exe tests\Rule7 -- -std=c++17
 .\build\Release\Release\misra_checker.exe tests\Rule9 -- -std=c++17
+.\build\Release\Release\misra_checker.exe tests\Rule11 -- -std=c++17
 .\build\Release\Release\misra_checker.exe tests\Rule15 -- -std=c++17
 .\build\Release\Release\misra_checker.exe tests\Rule16 -- -std=c++17
+.\build\Release\Release\misra_checker.exe tests\Rule18 -- -std=c++17
 
 # Run against a single source file
 .\build\Release\Release\misra_checker.exe tests\Rule7\Rule711.cpp -- -std=c++17
@@ -192,7 +194,7 @@ argv (directory / files / -p compile_commands.json)
   └─ main() [src/main.cpp]:
        ├─ Parses CLI options (--project-root, --output) & discovers .cpp/.c/.cc files (skipping .cxx/.hpp)
        ├─ Initializes shared ViolationStore and GlobalSymbolDatabase
-       ├─ Instantiates and registers all 36 Rule checkers
+       ├─ Instantiates and registers all 39 Rule checkers
        └─ Runs ClangTool over every translation unit:
             └─ MisraChecker (ASTFrontendAction) [src/MisraChecker.cpp]
                  └─ CreateASTConsumer(ci, file):
@@ -226,20 +228,22 @@ src/
 ├── ProjectFileFilter.h / .cpp        # Normalizes paths and filters out external/system headers
 ├── GlobalSymbolDatabase.h / .cpp     # Cross-TU symbol table for project-level rules
 └── rules/
-    ├── Rule0/                        # Rules 0-1-1, 0-1-3, 0-1-6, 0-1-7, 0-1-8, 0-1-9
+    ├── Rule0/                        # Rules 0-1-1, 0-1-3, 0-1-6, 0-1-7, 0-1-8, 0-1-9, 0-1-10
     ├── Rule2/                        # Rules 2-10-1, 2-10-2, 2-10-3, 2-10-4, 2-10-6
     ├── Rule3/                        # Rules 3-1-1, 3-2-2, 3-2-3, 3-9-1
     ├── Rule5/                        # Rules 5-0-4, 5-0-6, 5-0-8, 5-2-4, 5-3-1
     ├── Rule6/                        # Rules 6-2-1, 6-4-5, 6-5-1, 6-6-5
     ├── Rule7/                        # Rules 7-1-1, 7-3-1
     ├── Rule9/                        # Rules 9-3-1, 9-3-3, 9-5-1
+    ├── Rule11/                       # Rule 11-0-1
     ├── Rule15/                       # Rules 15-3-5, 15-3-6, 15-3-7, 15-5-1
-    └── Rule16/                       # Rules 16-0-1, 16-0-6, 16-2-1 + PreprocessorTracker.h
+    ├── Rule16/                       # Rules 16-0-1, 16-0-6, 16-2-1 + PreprocessorTracker.h
+    └── Rule18/                       # Rule 18-4-1
 ```
 
 ---
 
-## 6. Implemented MISRA C++:2008 Rules (36 Rules)
+## 6. Implemented MISRA C++:2008 Rules (39 Rules)
 
 | Group | Rule ID | MISRA C++:2008 Rule Description | Scope |
 | :--- | :--- | :--- | :--- |
@@ -249,6 +253,7 @@ src/
 | | `MISRA-0-1-7` | The value returned by a function having a non-void return type that is not an overloaded operator shall always be used. | TU / AST |
 | | `MISRA-0-1-8` | All functions with void return type shall have external side effect(s). | TU / AST |
 | | `MISRA-0-1-9` | There shall be no dead code. | TU / CFG |
+| | `MISRA-0-1-10` | Every defined function shall be called at least once. | Project + TU |
 | **Rule 2** | `MISRA-2-10-1` | Different identifiers shall be typographically unambiguous. | TU / AST |
 | | `MISRA-2-10-2` | Identifiers declared in an inner scope shall not hide an identifier declared in an outer scope. | TU / AST |
 | | `MISRA-2-10-3` | A typedef name (including qualification, if any) shall be a unique identifier. | TU / AST |
@@ -272,6 +277,7 @@ src/
 | **Rule 9** | `MISRA-9-3-1` | `const` member functions shall not return non-`const` pointers or references to class-data. | TU / AST |
 | | `MISRA-9-3-3` | If a member function can be made `static` then it shall be made `static`, otherwise if it can be made `const` then it shall be made `const`. | TU / AST |
 | | `MISRA-9-5-1` | Unions shall not be used. | TU / AST |
+| **Rule 11** | `MISRA-11-0-1` | Member data in non-POD class types shall be private. | TU / AST |
 | **Rule 15** | `MISRA-15-3-5` | A class type exception shall always be caught by reference. | TU / AST |
 | | `MISRA-15-3-6` | Where multiple handlers are provided in a single `try-catch` statement or function-try-block for a derived class and some or all of its bases, the handlers shall be ordered most-derived to base class. | TU / AST |
 | | `MISRA-15-3-7` | Where multiple handlers are provided in a single `try-catch` statement or function-try-block, any ellipsis (catch-all) handler shall occur last. | TU / Lexer + AST |
@@ -279,20 +285,23 @@ src/
 | **Rule 16** | `MISRA-16-0-1` | `#include` directives in a file shall only be preceded by other preprocessor directives or comments. | Preprocessor + AST |
 | | `MISRA-16-0-6` | In the definition of a function-like macro, each instance of a parameter shall be enclosed in parentheses, unless it is used as the operand of `#` or `##`. | Preprocessor |
 | | `MISRA-16-2-1` | The preprocessor shall only be used for file inclusion and include guards. | Preprocessor |
+| **Rule 18** | `MISRA-18-4-1` | Dynamic heap memory allocation shall not be used. | TU / AST |
 
 ### Same-Line Reporting Precedence
 
 When multiple rules flag the same `(file, line)`, `ViolationStore::applyPrecedence()` selects the winning violation according to the following rule group priority (highest to lowest):
 
 1. **Rule 15**
-2. **Rule 5**
-3. **Rule 3**
-4. **Rule 16**
-5. **Rule 7**
-6. **Rule 9**
-7. **Rule 2**
-8. **Rule 6**
-9. **Rule 0**
+2. **Rule 18**
+3. **Rule 5**
+4. **Rule 3**
+5. **Rule 16**
+6. **Rule 7**
+7. **Rule 9**
+8. **Rule 11**
+9. **Rule 2**
+10. **Rule 6**
+11. **Rule 0**
 
 *Exception:* Any **Rule 0-1-x** violation takes precedence over **Rule 6-6-5** on the same line.
 
@@ -309,5 +318,7 @@ Detailed design, AST/preprocessor detection logic, and test verification results
 - [Rule6_ImplementationReport.txt](Rule6_ImplementationReport.txt)
 - [Rule7_ImplementationReport.txt](Rule7_ImplementationReport.txt)
 - [Rule9_ImplementationReport.txt](Rule9_ImplementationReport.txt)
+- [Rule11_ImplementationReport.txt](Rule11_ImplementationReport.txt)
 - [Rule15_ImplementationReport.txt](Rule15_ImplementationReport.txt)
 - [Rule16_ImplementationReport.txt](Rule16_ImplementationReport.txt)
+- [Rule18_ImplementationReport.txt](Rule18_ImplementationReport.txt)

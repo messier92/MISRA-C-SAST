@@ -1,10 +1,10 @@
-Start testing: Dec 02 00:01 Malay Peninsula Standard Time
+Start testing: Dec 03 22:10 Malay Peninsula Standard Time
 ----------------------------------------------------------
 1/1 Testing: ViolationStorePrecedenceTest
 1/1 Test: ViolationStorePrecedenceTest
-Command: "C:/Users/HanLo/Projects/misra/build/Release/Release/violation_store_test.exe"
+Command: "C:/Users/HanLo/Projects/misra/build/Release/violation_store_test.exe"
 Directory: C:/Users/HanLo/Projects/misra/build
-"ViolationStorePrecedenceTest" start time: Dec 02 00:01 Malay Peninsula Standard Time
+"ViolationStorePrecedenceTest" start time: Dec 03 22:10 Malay Peninsula Standard Time
 Output:
 ----------------------------------------------------------
 ================================================================
@@ -86,11 +86,11 @@ Excluded summary by rule:
 Report written to: C:\Users\HanLo\AppData\Local\Temp\misra_qt_fp_unit_test\qt_audit_report.html
 All ViolationStore precedence tests passed successfully.
 <end of output>
-Test time =   0.11 sec
+Test time =   0.12 sec
 ----------------------------------------------------------
 Test Passed.
-"ViolationStorePrecedenceTest" end time: Dec 02 00:01 Malay Peninsula Standard Time
+"ViolationStorePrecedenceTest" end time: Dec 03 22:10 Malay Peninsula Standard Time
 "ViolationStorePrecedenceTest" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-End testing: Dec 02 00:01 Malay Peninsula Standard Time
+End testing: Dec 03 22:10 Malay Peninsula Standard Time
