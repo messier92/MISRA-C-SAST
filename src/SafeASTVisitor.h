@@ -7,6 +7,8 @@
 #include "clang/AST/TypeLoc.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
+#include <utility>
+
 namespace misra {
 
 /// Recursion-bounded and cycle-guarded wrapper around `clang::RecursiveASTVisitor`.
@@ -41,20 +43,20 @@ public:
         return result;
     }
 
-    bool TraverseType(clang::QualType t) {
+    bool TraverseType(clang::QualType t, bool TraverseQualifier = true) {
         if (t.isNull()) return true;
         if (depth_ >= kMaxTraversalDepth) return true;
         ++depth_;
-        bool result = Base::TraverseType(t);
+        bool result = callBaseTraverseType(t, TraverseQualifier, 0);
         --depth_;
         return result;
     }
 
-    bool TraverseTypeLoc(clang::TypeLoc tl) {
+    bool TraverseTypeLoc(clang::TypeLoc tl, bool TraverseQualifier = true) {
         if (!tl) return true;
         if (depth_ >= kMaxTraversalDepth) return true;
         ++depth_;
-        bool result = Base::TraverseTypeLoc(tl);
+        bool result = callBaseTraverseTypeLoc(tl, TraverseQualifier, 0);
         --depth_;
         return result;
     }
@@ -63,6 +65,29 @@ protected:
     unsigned getTraversalDepth() const { return depth_; }
 
 private:
+    // Cross-version dispatch: Clang 22+ takes (T, bool TraverseQualifier = true),
+    // while Clang 18-21 takes only (T).
+    template <typename B = Base>
+    auto callBaseTraverseType(clang::QualType t, bool traverseQualifier, int)
+        -> decltype(std::declval<B&>().TraverseType(t, traverseQualifier)) {
+        return this->B::TraverseType(t, traverseQualifier);
+    }
+
+    template <typename B = Base>
+    bool callBaseTraverseType(clang::QualType t, bool /*traverseQualifier*/, long) {
+        return this->B::TraverseType(t);
+    }
+
+    template <typename B = Base>
+    auto callBaseTraverseTypeLoc(clang::TypeLoc tl, bool traverseQualifier, int)
+        -> decltype(std::declval<B&>().TraverseTypeLoc(tl, traverseQualifier)) {
+        return this->B::TraverseTypeLoc(tl, traverseQualifier);
+    }
+
+    template <typename B = Base>
+    bool callBaseTraverseTypeLoc(clang::TypeLoc tl, bool /*traverseQualifier*/, long) {
+        return this->B::TraverseTypeLoc(tl);
+    }
     unsigned depth_ = 0;
     llvm::SmallPtrSet<const clang::Decl*, 32> activeDecls_;
     llvm::SmallPtrSet<const clang::Stmt*, 32> activeStmts_;

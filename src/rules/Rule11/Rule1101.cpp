@@ -81,10 +81,13 @@ void Rule1101::run(const MatchFinder::MatchResult &result) {
     return;
 
   // Use Clang's standard-compliant POD check for the active C++ language
-  // standard (C++98/03 POD via isCXX98PODType; C++11/14/17+ POD via
-  // isCXX11PODType = trivial && standard-layout).
-  QualType recordType = ctx.getRecordType(rd);
-  if (recordType.isNull() || recordType.isPODType(ctx)) {
+  // standard directly on CXXRecordDecl (C++98/03 POD via isPOD(); C++11/14/17+
+  // POD via isTrivial() && isStandardLayout()), avoiding version-specific
+  // ASTContext::getRecordType / getCanonicalTagType differences across Clang 18-22+.
+  const bool isPod = ctx.getLangOpts().CPlusPlus11
+                         ? (rd->isTrivial() && rd->isStandardLayout())
+                         : rd->isPOD();
+  if (isPod) {
     return;
   }
 
