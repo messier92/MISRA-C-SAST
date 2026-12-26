@@ -1,10 +1,10 @@
-Start testing: Dec 03 22:10 Malay Peninsula Standard Time
+Start testing: Dec 26 11:04 Malay Peninsula Standard Time
 ----------------------------------------------------------
-1/1 Testing: ViolationStorePrecedenceTest
-1/1 Test: ViolationStorePrecedenceTest
+1/3 Testing: ViolationStorePrecedenceTest
+1/3 Test: ViolationStorePrecedenceTest
 Command: "C:/Users/HanLo/Projects/misra/build/Release/violation_store_test.exe"
 Directory: C:/Users/HanLo/Projects/misra/build
-"ViolationStorePrecedenceTest" start time: Dec 03 22:10 Malay Peninsula Standard Time
+"ViolationStorePrecedenceTest" start time: Dec 26 11:04 Malay Peninsula Standard Time
 Output:
 ----------------------------------------------------------
 ================================================================
@@ -86,11 +86,46 @@ Excluded summary by rule:
 Report written to: C:\Users\HanLo\AppData\Local\Temp\misra_qt_fp_unit_test\qt_audit_report.html
 All ViolationStore precedence tests passed successfully.
 <end of output>
-Test time =   0.12 sec
+Test time =   0.10 sec
 ----------------------------------------------------------
 Test Passed.
-"ViolationStorePrecedenceTest" end time: Dec 03 22:10 Malay Peninsula Standard Time
+"ViolationStorePrecedenceTest" end time: Dec 26 11:04 Malay Peninsula Standard Time
 "ViolationStorePrecedenceTest" time elapsed: 00:00:00
 ----------------------------------------------------------
 
-End testing: Dec 03 22:10 Malay Peninsula Standard Time
+2/3 Testing: AnalysisHelpersTest
+2/3 Test: AnalysisHelpersTest
+Command: "C:/Users/HanLo/Projects/misra/build/Release/analysis_helpers_test.exe"
+Directory: C:/Users/HanLo/Projects/misra/build
+"AnalysisHelpersTest" start time: Dec 26 11:04 Malay Peninsula Standard Time
+Output:
+----------------------------------------------------------
+All Phase 2 analysis helper unit tests passed successfully.
+<end of output>
+Test time =   0.08 sec
+----------------------------------------------------------
+Test Passed.
+"AnalysisHelpersTest" end time: Dec 26 11:04 Malay Peninsula Standard Time
+"AnalysisHelpersTest" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/3 Testing: MisraVerificationHarnessTest
+3/3 Test: MisraVerificationHarnessTest
+Command: "C:/Users/HanLo/Projects/misra/build/Release/misra_verify_harness.exe"
+Directory: C:/Users/HanLo/Projects/misra/build
+"MisraVerificationHarnessTest" start time: Dec 26 11:04 Malay Peninsula Standard Time
+Output:
+----------------------------------------------------------
+  [PASS] MISRA2023-Mandatory: verified 17 annotated noncompliant line(s) and 0 violations in compliant files.
+  [PASS] MISRA2023-Required: verified 37 annotated noncompliant line(s) and 0 violations in compliant files.
+  [PASS] MISRA2023-Deviations: governance, Mandatory rejection, SARIF suppressions, and --ignore-deviations verified.
+All MISRA verification harness checks passed.
+<end of output>
+Test time =   2.04 sec
+----------------------------------------------------------
+Test Passed.
+"MisraVerificationHarnessTest" end time: Dec 26 11:04 Malay Peninsula Standard Time
+"MisraVerificationHarnessTest" time elapsed: 00:00:02
+----------------------------------------------------------
+
+End testing: Dec 26 11:04 Malay Peninsula Standard Time

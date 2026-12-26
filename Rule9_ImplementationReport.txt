@@ -92,3 +92,36 @@ ctest --test-dir build -C Release --output-on-failure
 
 - None. All three `Rule9` checkers (`9-3-1`, `9-3-3`, and `9-5-1`) are implemented, integrated, built, and verified against all `tests/Rule9`, `tests/Rule7`, `tests/Rule6`, `tests/Rule5`, `tests/Rule3`, `tests/Rule2`, and `tests/Rule0` suites. No new external dependencies were introduced.
 
+---
+
+## MISRA C++:2023 Chapter 9 Addendum (`MISRA2023-9-4-2`, `MISRA2023-9-6-4`)
+
+### 1. MISRA C++:2023 Rules Implemented
+
+- **MISRA2023-9-4-2 (Required) — The structure of a `switch` statement shall be appropriate (C++17-upgraded [`Rule645`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule6/Rule645.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule645>("MISRA2023-9-4-2")`.
+  - Upgraded `Rule645` when running in MISRA C++:2023 mode so that non-empty `switch` clauses terminated by C++17 `[[fallthrough]];` (detected via `Cxx17AndStdlibHelpers::hasFallthroughAttr`) or `return` are accepted as compliant, while MISRA C++:2008 `Rule 6-4-5` continues to require `break` or `throw`.
+
+- **MISRA2023-9-6-4 (Required) — A function declared with the `[[noreturn]]` attribute shall not return ([`Rule2023_964`](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule9/Rule2023_964.cpp)):**
+  - Matches `FunctionDecl` definitions marked `fd->isNoReturn()`.
+  - Detects explicit `return` statements inside the function body (stopping at nested lambdas and local classes) and uses [`CFGRunner`](file:///c:/Users/HanLo/Projects/misra/src/analysis/CFGRunner.cpp) (`hasReachableExitWithoutReturn`) to flag `[[noreturn]]` functions that can reach the closing brace `}` and return implicitly.
+
+### 2. Files Changed for MISRA C++:2023 Chapter 9
+
+| File | Purpose |
+| :--- | :--- |
+| [Rule645.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule6/Rule645.cpp) | Added C++17 `[[fallthrough]]` and `return` clause-termination support when `getStandard() == MisraStandard::Cpp2023`. |
+| [Rule2023_964.h](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule9/Rule2023_964.h) / [Rule2023_964.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule9/Rule2023_964.cpp) | Implemented `MISRA2023-9-6-4` using AST `ReturnStmt` traversal and CFG exit-reachability analysis. |
+| [CFGRunner.h](file:///c:/Users/HanLo/Projects/misra/src/analysis/CFGRunner.h) / [CFGRunner.cpp](file:///c:/Users/HanLo/Projects/misra/src/analysis/CFGRunner.cpp) | Shared CFG reachability helper (`hasReachableExitWithoutReturn`). |
+| [Required2023_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Noncompliant.cpp) / [Required2023_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Compliant.cpp) / [ModernCxx17_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/ModernCxx17_Noncompliant.cpp) / [ModernCxx17_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/ModernCxx17_Compliant.cpp) | Test fixtures covering `9-4-2` (`[[fallthrough]]`, `return`, missing terminator) and `9-6-4` (explicit `return`, fall-off-the-end, compliant `std::abort`/`throw`). |
+
+### 3. Tests Executed & Results
+
+```powershell
+.\build\Release\misra_checker.exe tests\misra2023\Required --standard=2023 --category=required
+ctest --test-dir build --output-on-failure
+```
+
+- **Result:** **PASS** — `Required2023_Noncompliant.cpp` flagged `9-4-2` (line 57); `ModernCxx17_Noncompliant.cpp` flagged `9-6-4` on explicit `return` (line 55) and reachable fall-off-the-end (line 64); both compliant files reported **0** violations (including `[[fallthrough]];` and `return` in `switch`, and `[[noreturn]]` functions ending in `throw`/`std::abort`). Verified by `MisraVerificationHarnessTest` (`ctest` 3/3 passed).
+
+

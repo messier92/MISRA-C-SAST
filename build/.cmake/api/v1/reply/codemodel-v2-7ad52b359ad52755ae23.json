@@ -21,7 +21,9 @@
 						3,
 						4,
 						5,
-						6
+						6,
+						7,
+						8
 					]
 				}
 			],
@@ -42,7 +44,9 @@
 						3,
 						4,
 						5,
-						6
+						6,
+						7,
+						8
 					]
 				}
 			],
@@ -64,6 +68,13 @@
 				},
 				{
 					"directoryIndex" : 0,
+					"id" : "analysis_helpers_test::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-analysis_helpers_test-Release-017c4973160bc44a5021.json",
+					"name" : "analysis_helpers_test",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
 					"id" : "clang-tablegen-targets::@6890427a1f51a3e7e1df",
 					"jsonFile" : "target-clang-tablegen-targets-Release-bb1c4863afdbf09f1119.json",
 					"name" : "clang-tablegen-targets",
@@ -79,8 +90,15 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "misra_checker::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-misra_checker-Release-7003efe125e57c453ee4.json",
+					"jsonFile" : "target-misra_checker-Release-3cdb3658b4583176e304.json",
 					"name" : "misra_checker",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "misra_verify_harness::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-misra_verify_harness-Release-13ad0e9659d6fc9e14d4.json",
+					"name" : "misra_verify_harness",
 					"projectIndex" : 0
 				},
 				{
@@ -93,7 +111,7 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "violation_store_test::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-violation_store_test-Release-e97f2cdba51e93553695.json",
+					"jsonFile" : "target-violation_store_test-Release-a72cb33d6bcda4c2aace.json",
 					"name" : "violation_store_test",
 					"projectIndex" : 0
 				}

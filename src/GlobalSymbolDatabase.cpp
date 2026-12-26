@@ -23,6 +23,23 @@ void GlobalSymbolDatabase::addDeclaration(const DeclRecord& rec) {
     declarations_.push_back(std::move(canonRec));
 }
 
+void GlobalSymbolDatabase::addExternalDecl2023(const DeclRecord& rec) {
+    DeclRecord canonRec = rec;
+    canonRec.file = ProjectFileFilter::canonicalisePath(rec.file);
+    std::string normFile = ProjectFileFilter::normalisePath(canonRec.file);
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& existing : externalDecls2023_) {
+        if (existing.line          == canonRec.line          &&
+            existing.col           == canonRec.col           &&
+            existing.qualifiedName == canonRec.qualifiedName &&
+            existing.type          == canonRec.type          &&
+            ProjectFileFilter::normalisePath(existing.file) == normFile) {
+            return;
+        }
+    }
+    externalDecls2023_.push_back(std::move(canonRec));
+}
+
 void GlobalSymbolDatabase::addIdentifier(const IdentifierRecord& rec) {
     IdentifierRecord canonRec = rec;
     canonRec.file = ProjectFileFilter::canonicalisePath(rec.file);
@@ -73,6 +90,7 @@ void GlobalSymbolDatabase::evaluateAll(ViolationStore& store) const {
     evalMultipleDefinitions(store);
     evalInconsistentTypes(store);
     evalUnusedFunctions(store);
+    evalInconsistentTypes2023(store);
 }
 
 void GlobalSymbolDatabase::evalMultipleDefinitions(ViolationStore& store) const {
@@ -158,6 +176,48 @@ void GlobalSymbolDatabase::evalUnusedFunctions(ViolationStore& store) const {
                        "' is defined but never called [MISRA-0-1-10]";
         v.sourceLine = def.sourceLine;
         store.addViolation(v);
+    }
+}
+
+void GlobalSymbolDatabase::evalInconsistentTypes2023(ViolationStore& store) const {
+    if (externalDecls2023_.empty()) return;
+    if (!store.isRuleRegistered("MISRA2023-6-2-2")) return;
+
+    std::map<std::string, std::vector<const DeclRecord*>> byName;
+    for (const auto& rec : externalDecls2023_) {
+        byName[rec.qualifiedName].push_back(&rec);
+    }
+
+    for (const auto& [key, recs] : byName) {
+        if (recs.size() < 2) continue;
+        // Sort deterministically by (normalisedFile, line) so the first declaration is stable.
+        auto sorted = recs;
+        std::sort(sorted.begin(), sorted.end(), [](const DeclRecord* a, const DeclRecord* b) {
+            std::string na = ProjectFileFilter::normalisePath(a->file);
+            std::string nb = ProjectFileFilter::normalisePath(b->file);
+            if (na != nb) return na < nb;
+            return a->line < b->line;
+        });
+
+        const std::string& firstType = sorted[0]->type;
+        std::string displayName = key;
+        if (displayName.rfind("var:", 0) == 0) displayName = displayName.substr(4);
+        else if (displayName.rfind("fn:", 0) == 0) displayName = displayName.substr(3);
+
+        for (size_t i = 1; i < sorted.size(); ++i) {
+            if (sorted[i]->type != firstType) {
+                Violation v;
+                v.file    = sorted[i]->file;
+                v.line    = sorted[i]->line;
+                v.col     = sorted[i]->col;
+                v.ruleId  = "MISRA2023-6-2-2";
+                v.message = "Declaration of '" + displayName + "' has type '" +
+                            sorted[i]->type + "', which differs from '" + firstType +
+                            "' declared at " + sorted[0]->file + ":" +
+                            std::to_string(sorted[0]->line) + " [MISRA2023-6-2-2]";
+                store.addViolation(v);
+            }
+        }
     }
 }
 

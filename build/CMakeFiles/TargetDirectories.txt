@@ -5,6 +5,8 @@ C:/Users/HanLo/Projects/misra/build/CMakeFiles/RISCVTargetParserTableGen.dir
 C:/Users/HanLo/Projects/misra/build/CMakeFiles/clang-tablegen-targets.dir
 C:/Users/HanLo/Projects/misra/build/CMakeFiles/misra_checker.dir
 C:/Users/HanLo/Projects/misra/build/CMakeFiles/violation_store_test.dir
+C:/Users/HanLo/Projects/misra/build/CMakeFiles/analysis_helpers_test.dir
+C:/Users/HanLo/Projects/misra/build/CMakeFiles/misra_verify_harness.dir
 C:/Users/HanLo/Projects/misra/build/CMakeFiles/test.dir
 C:/Users/HanLo/Projects/misra/build/CMakeFiles/edit_cache.dir
 C:/Users/HanLo/Projects/misra/build/CMakeFiles/rebuild_cache.dir

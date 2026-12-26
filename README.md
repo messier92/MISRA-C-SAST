@@ -1,44 +1,52 @@
-# `misra_checker` — MISRA C++:2008 Static Analysis Tool
+# `misra_checker` — MISRA C++:2008 & MISRA C++:2023 Static Analysis Tool
 
 ## 1. Overview & Purpose
 
-`misra_checker` is a command-line static analysis tool that checks C++ source code against **39 MISRA C++:2008 coding guidelines** across 11 rule groups (`Rule 0`, `Rule 2`, `Rule 3`, `Rule 5`, `Rule 6`, `Rule 7`, `Rule 9`, `Rule 11`, `Rule 15`, `Rule 16`, and `Rule 18`).
+`misra_checker` is a standalone command-line static analysis tool that checks C++ source code against **69 MISRA C++ guidelines**:
 
-Built on **Clang LibTooling** (`LLVM/Clang 18.1.8`), it parses translation units with the Clang C++ frontend, inspects the resulting Clang AST, CFG, and Preprocessor token streams (`PPCallbacks` / `Lexer`), and produces a consolidated compliance report.
+- **39 MISRA C++:2008 rules** across 11 rule groups (`Rule 0`, `Rule 2`, `Rule 3`, `Rule 5`, `Rule 6`, `Rule 7`, `Rule 9`, `Rule 11`, `Rule 15`, `Rule 16`, and `Rule 18`).
+- **30 MISRA C++:2023 rules** (**5 Mandatory** + **25 Required**) across 13 chapters (`Chapter 0`, `Chapter 6`, `Chapter 7`, `Chapter 8`, `Chapter 9`, `Chapter 11`, `Chapter 12`, `Chapter 13`, `Chapter 18`, `Chapter 19`, `Chapter 21`, `Chapter 25`, and `Chapter 28`).
+
+Built on **Clang LibTooling** (`LLVM/Clang 18.1.8`), it parses C++17 translation units with the Clang frontend, runs shared CFG/dataflow/lifetime/alias helpers, and outputs consolidated reports in **console plain text**, **HTML**, **JSON**, and **OASIS SARIF 2.1.0**.
 
 ### Core Capabilities
-- **Flexible Input:** Analyze a single `.cpp` file, an entire C++ repository directory (recursive `.cpp`/`.c`/`.cc` discovery; `.cxx` and `.hpp` files are skipped), or a CMake `compile_commands.json` compilation database.
+- **Direct Standalone `.exe` Usage:** Run `misra_checker.exe` directly on files or directories without needing a PowerShell wrapper or trailing `--` compiler flags (`-std=c++17` and `-I<project-root>` are injected automatically when omitted). `.cxx` and `.hpp` files are skipped automatically.
+- **Multi-Standard & Category Filtering:** Select `--standard=2008`, `--standard=2023`, or `--standard=all`, filter by `--category=mandatory|required|advisory|all`, and fine-tune with `--enable-rule`, `--disable-rule`, and `--list-rules`.
 - **Three Analysis Tiers:**
-  1. **Preprocessor-level (`PPCallbacks` & `Lexer`):** Inspects `#include` ordering, conditional compilation (`#if`/`#ifdef`/`#ifndef`), header include guards, and function-like macro parameter parenthesization.
-  2. **Translation-Unit AST & CFG level:** Runs Clang `ASTMatchers`, `RecursiveASTVisitor`s, and Clang control-flow graphs (`clang::CFG`) on each translation unit.
-  3. **Project-wide Cross-TU level (`GlobalSymbolDatabase`):** Aggregates plain-value symbol declarations, definitions, and uses across all translation units to detect One Definition Rule (ODR), unused variable/field, and cross-file type consistency violations.
-- **Deterministic Precedence Resolution:** Resolves same-line multi-rule conflicts using the project's rule group precedence hierarchy and outputs both console diagnostics and a formatted HTML report file (`misra_output.html` by default).
+  1. **Preprocessor-level (`PPCallbacks` & `Lexer`):** Checks `#include` ordering, conditional compilation (`#if`/`#ifdef`/`#ifndef`), header include guards, and function-like macro parameter parentheses.
+  2. **Translation-Unit AST & CFG level:** Runs single-pass Clang `ASTMatchers`, `SafeASTVisitor`, and shared analysis helpers (`CFGRunner`, `AliasOverlap`, `LifetimeAnalysis`, `Cxx17AndStdlibHelpers`) for control-flow, dataflow, uninitialized-read, overlapping-copy, moved-from, and lifetime checks.
+  3. **Project-wide Cross-TU level (`GlobalSymbolDatabase`):** Collects plain-value symbol declarations, definitions, and references across all translation units to detect One Definition Rule (ODR), cross-TU type mismatches (`MISRA2023-6-2-2`), unused variables/functions, and multi-file consistency issues.
+- **Deviation Governance:** Honors inline `// MISRA-DEVIATION[<rule-id>]: <rationale>` comments on Required/Advisory rules (recording them in `Excluded Findings` and SARIF `suppressions`), while **rejecting** deviations on MISRA C++:2023 Mandatory rules and deviations without a rationale.
+- **Deterministic Precedence & Crash Isolation:** Runs translation units in parallel with per-file timeout and Windows SEH crash isolation, writes incremental crash-proof HTML checkpoints, resolves same-line conflicts (`Mandatory` always outranks `Required` and `Advisory`), and exports HTML, JSON, and SARIF 2.1.0 reports.
 
 ---
 
 ## 2. Build & Environment
 
-- **Platform:** Windows, Visual Studio 2022 (MSVC), C++17, CMake $\ge$ 3.20.
+- **Platform:** Windows, Visual Studio 2022 / Clang-cl / Ninja, C++17, CMake $\ge$ 3.20.
 - **Primary Dependency:** LLVM/Clang 18.1.8 built in `Release` mode (`C:/Program Files/llvm-project/build`).
 - **Linked Libraries:** `clangTooling`, `clangASTMatchers`, `clangFrontend`, `clangSerialization`, `clangDriver`, `clangParse`, `clangSema`, `clangAnalysis`, `clangEdit`, `clangAST`, `clangLex`, `clangBasic`, `clangRewrite`, LLVM `Core`/`Support`/`Option`, and Windows system libraries (`version.lib`, `advapi32.lib`, `shell32.lib`, `ole32.lib`).
-- **Output Binary:** `build\Release\Release\misra_checker.exe`
+- **Output Binaries:** `build\Release\misra_checker.exe` (and synced copy at `build\Release\Release\misra_checker.exe`).
 
-### Building from Source
+### Building & Testing from Source
 
 ```powershell
-# 1. Configure CMake (if not already configured)
-cmake -B build -S .
+# 1. Configure CMake (Release build)
+cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 
-# 2. Build the Release executable and unit tests
-cmake --build build --config Release
+# 2. Build misra_checker and all test binaries
+cmake --build build
 
-# 3. Run unit tests (ViolationStore precedence verification)
-ctest --test-dir build -C Release --output-on-failure
+# 3. Run all 3 CTest verification suites:
+#    - ViolationStorePrecedenceTest (precedence, formatting, Qt exclusions, cross-TU, deviations, JSON/SARIF)
+#    - AnalysisHelpersTest (CFG, alias/union overlap, lifetime escape, C++17/stdlib helpers)
+#    - MisraVerificationHarnessTest (end-to-end automated // Noncompliant verification on Mandatory/Required/Deviations)
+ctest --test-dir build --output-on-failure
 ```
 
 ---
 
-## 3. Running `misra_checker.exe` on Any C++ Repository
+## 3. Running `misra_checker.exe` Directly
 
 ### Command-Line Syntax
 
@@ -48,115 +56,103 @@ misra_checker.exe [options] <source-path-or-directory>... [-- <compiler-flags>..
 
 | Option | Description |
 | :--- | :--- |
-| `<source-path-or-directory>` | One or more `.cpp`/`.cc`/`.c` files, or a directory path (automatically expanded recursively to all eligible C/C++ source files inside it; `.cxx` and `.hpp` files are excluded). |
-| `--project-root=<path>` | Root directory of the target repository. Filters out diagnostics from third-party libraries or headers outside `<path>`. Defaults to the target directory (or parent directory of the first source file). |
-| `--output=<file>` | Path to write the analysis HTML report file (default: `misra_output.html`, or `<misra_output_folder>\misra_output.html` when `misra_output_folder` is set in `.env`). |
-| `-p <build-dir>` | Path to a directory containing `compile_commands.json` (generated by CMake with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`). |
-| `-- <compiler-flags>...` | Compiler flags passed directly to the Clang frontend (e.g., `-std=c++17`, `-I<include-dir>`, `-D<MACRO>=<VAL>`). Use `--` when no `compile_commands.json` is present. |
+| `<source-path-or-directory>` | One or more `.cpp`/`.cc`/`.c` files, or a directory path (expanded recursively; `.cxx`, `.hpp`, toolchain, and third-party folders are skipped). |
+| `--standard=<2008\|2023\|all>` | Select MISRA standard to run (default: `2008`). |
+| `--category=<all\|mandatory\|required\|advisory>` | Filter rules by MISRA category (default: `all`). |
+| `--enable-rule=<id>` | Enable only the given rule ID(s) (repeatable or comma-separated, e.g. `MISRA2023-6-8-2`). |
+| `--disable-rule=<id>` | Disable specific rule ID(s) (repeatable or comma-separated). |
+| `--list-rules` | Print all implemented rules matching `--standard`/`--category` and exit. |
+| `--exclude=<pattern>` | Exclude files, wildcards, or directories (repeatable or comma/semicolon-separated, e.g. `"*Test.cpp,\src\legacy"`). |
+| `--include-dir=<dir>` | Add an extra `-I<dir>` header search path (repeatable). |
+| `--cxx-std=<std>` | Default C++ standard when no `-std=` flag is passed (default: `c++17`). |
+| `--project-root=<path>` | Root directory of the project; filters out diagnostics outside `<path>`. |
+| `--output=<file>` | Output HTML report path (default: `misra_output.html`, or `<misra_output_folder>\misra_output.html` when set in `.env`). |
+| `--json=<file>` | Optional path to export a machine-readable JSON report. |
+| `--sarif=<file>` | Optional path to export an OASIS SARIF 2.1.0 report (GitHub / VS Code / CI compatible). |
+| `--ignore-deviations` | Ignore inline `MISRA-DEVIATION` comments and report all findings undeviated. |
+| `--jobs=<N>` | Number of parallel worker threads (`0` = automatic). |
+| `--timeout=<seconds>` | Per-file analysis timeout in seconds (default: `60`). |
+| `-p <build-dir>` | Path to a directory containing `compile_commands.json`. |
+| `-- <compiler-flags>...` | Optional extra compiler flags forwarded to Clang (not required for standard C++17 scans). |
 
 ---
 
-### Usage Scenarios for Any C++ Repository
+### Usage Examples
 
-#### Scenario A: Scan an Entire C++ Repository Directory (No `compile_commands.json` Required)
-Point `misra_checker.exe` directly at the repository root (or its `src/` folder) and pass `-- -std=c++17` plus any `-I` include directories used by the repository:
-
+#### Scenario A: Run MISRA C++:2023 Directly on a Repository or Folder
 ```powershell
-.\build\Release\Release\misra_checker.exe C:\path\to\my_cpp_repo `
-    --project-root=C:\path\to\my_cpp_repo `
-    --output=C:\path\to\my_cpp_repo\misra_report.html `
-    -- -std=c++17 -IC:\path\to\my_cpp_repo\include -IC:\path\to\my_cpp_repo\src
+# List all 30 implemented MISRA C++:2023 rules (5 Mandatory + 25 Required)
+.\build\Release\misra_checker.exe --list-rules --standard=2023
+
+# Run all MISRA C++:2023 rules (Mandatory + Required) and export HTML, JSON, and SARIF 2.1.0
+.\build\Release\misra_checker.exe C:\path\to\my_cpp_repo `
+    --standard=2023 `
+    --include-dir=C:\path\to\my_cpp_repo\include `
+    --exclude="mock_*.cpp,\generated" `
+    --output=misra_output.html `
+    --json=misra_report.json `
+    --sarif=misra_report.sarif
+
+# Run only the 5 MISRA C++:2023 Mandatory rules
+.\build\Release\misra_checker.exe C:\path\to\my_cpp_repo --standard=2023 --category=mandatory
+
+# Run both MISRA C++:2008 and MISRA C++:2023 together (all 69 rules)
+.\build\Release\misra_checker.exe C:\path\to\my_cpp_repo --standard=all
 ```
 
 #### Scenario B: Scan a CMake Repository Using `compile_commands.json`
-If the target C++ repository uses CMake (with Ninja or Makefile generators, or Clang-cl), export `compile_commands.json` so `misra_checker.exe` automatically uses the exact per-target include paths and preprocessor definitions:
-
 ```powershell
-# 1. Generate compile_commands.json in the target repository
 cmake -B C:\path\to\my_cpp_repo\build -S C:\path\to\my_cpp_repo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-# 2. Run misra_checker.exe using -p <build-dir>
-.\build\Release\Release\misra_checker.exe C:\path\to\my_cpp_repo\src `
+.\build\Release\misra_checker.exe C:\path\to\my_cpp_repo\src `
     -p C:\path\to\my_cpp_repo\build `
     --project-root=C:\path\to\my_cpp_repo `
-    --output=misra_report.html
+    --standard=2023 `
+    --sarif=misra_report.sarif
 ```
 
-#### Scenario C: Scan Specific Files or Built-In Test Suites
+#### Scenario C: Run Against the Built-In Test Suites
 ```powershell
-# Run against a single test suite directory
-.\build\Release\Release\misra_checker.exe tests\Rule0 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule2 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule3 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule5 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule6 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule7 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule9 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule11 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule15 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule16 -- -std=c++17
-.\build\Release\Release\misra_checker.exe tests\Rule18 -- -std=c++17
+# Run MISRA C++:2023 Mandatory, Required, and Deviation suites
+.\build\Release\misra_checker.exe tests\misra2023\Mandatory --standard=2023 --category=mandatory
+.\build\Release\misra_checker.exe tests\misra2023\Required --standard=2023 --category=required
+.\build\Release\misra_checker.exe tests\misra2023\Deviations --standard=2023
 
-# Run against a single source file
-.\build\Release\Release\misra_checker.exe tests\Rule7\Rule711.cpp -- -std=c++17
+# Run MISRA C++:2008 rule group test suites
+.\build\Release\misra_checker.exe tests\Rule0 --standard=2008
+.\build\Release\misra_checker.exe tests\Rule11 --standard=2008
+.\build\Release\misra_checker.exe tests\Rule18 --standard=2008
 
-# Run against the entire tests/ directory at once
-.\build\Release\Release\misra_checker.exe tests -- -std=c++17
+# Run all 69 rules (2008 + 2023) across all 56 MISRA test fixtures under tests/
+.\build\Release\misra_checker.exe tests --standard=all --exclude="*Test.cpp" --json=tests.json --sarif=tests.sarif
 ```
 
-> **Exit Code:** `misra_checker.exe` returns `0` when zero violations are found, and `1` when one or more MISRA violations are reported (making it ready for CI/CD pipelines).
+> **Exit Code:** `misra_checker.exe` returns `0` when zero confirmed violations are found, and `1` when one or more confirmed violations are reported.
 
 ---
 
-### CI/CD Pipeline Integration (`run_misra_ci.ps1` & GitLab CI)
+### Inline Deviation Governance (`MISRA-DEVIATION`)
 
-The repository includes `run_misra_ci.ps1`, a PowerShell wrapper designed for CI/CD pipelines (such as `.gitlab-ci.yml`) that scans a target directory while supporting flexible file, wildcard, and directory exclusions.
+For **Required** and **Advisory** rules, engineers may document an approved deviation on the offending line or the immediately preceding line:
 
-#### How Source Location Filtering & Exclusion Work
-1. **Source Location Filtering (Project `.cpp`, `.c`, `.h` Analyzed; `.cxx`/`.hpp` Excluded):** `misra_checker.exe` parses translation units normally and reports diagnostics originating from `.cpp`, `.c`, and `.h` files whose `SourceLocation` belongs to the configured `--project-root`. `.cxx` and `.hpp` files are skipped and never scanned.
-2. **AST Traversal & Reporting Pruning:** `MisraConsumer` and `Rule::isProjectLocation` skip AST traversal and violation reporting for AST nodes originating from Qt installation directories, MSVC toolchain directories, Windows SDK directories, compiler builtin headers, and third-party dependency directories (`\third_party\`, `\external\`, `\vendor\`, `\vcpkg\`, `\conan\`, etc.).
-3. **Automatic Path Canonicalisation:** `Rule::getCanonicalFilePath` and `ProjectFileFilter::canonicalisePath` resolve every `SourceLocation` through Clang's `FileManager` and `std::filesystem::weakly_canonical`, collapsing different `#include` relative path spellings to a single canonical file path and collapsing multiple hits on the same line to **at most one entry per `line:file`**.
-4. **Custom CI/CD Exclusions:** `run_misra_ci.ps1` additionally filters out any user-specified `-Exclude` paths at both pre-scan translation unit discovery and post-scan report generation.
+```cpp
+// Same-line deviation (Required rule -> moved to Excluded Findings & SARIF suppressions)
+return reinterpret_cast<std::uintptr_t>(ptr); // MISRA-DEVIATION[MISRA2023-8-2-5]: Hardware register MMIO pointer cast
 
-#### Script Parameters
-
-| Parameter | Required | Default | Description |
-| :--- | :---: | :--- | :--- |
-| `-ScanDir` | Yes | — | Full or relative path to the C++ directory to scan. |
-| `-Exclude` | No | `@()` | Comma-separated string or array of exclusion patterns (`"test.h"`, `"*.h"`, `"\src\test\exclude"`). |
-| `-CheckerExe` | No | `build\Release\Release\misra_checker.exe` | Path to the `misra_checker.exe` binary. |
-| `-OutputFile` | No | `misra_output.html` | Path where the final filtered HTML report is written (uses `<misra_output_folder>\misra_output.html` from `.env` if not specified). |
-| `-CompileCommandsDir` | No | `""` | Optional directory containing `compile_commands.json` (passed as `-p`). |
-| `-ExtraCompilerArgs` | No | `@("-std=c++17")` | Compiler flags forwarded after `--` when no compilation database is used. |
-
-#### Supported `-Exclude` Formats
-
-| Pattern Example | Behavior |
-| :--- | :--- |
-| `"test.h"` | Excludes any file named `test.h` anywhere under the scan directory. |
-| `"*.h"` or `"*.hpp"` | Excludes all files matching the wildcard pattern. |
-| `"\src\test\exclude"` or `"src/test/exclude"` | Excludes all files inside the `\src\test\exclude` directory (and its subdirectories). |
-| `"src\legacy\old.cpp"` | Excludes files matching that relative path suffix. |
-
-#### PowerShell Command-Line Examples
-
-```powershell
-# 1. Scan a directory (analyzes all project .cpp, .c, .h files under the project root; skips .cxx and .hpp)
-powershell -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 `
-    -ScanDir "C:\repos\my_project"
-
-# 2. Exclude specific test/legacy files or a folder (\src\test\exclude)
-powershell -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 `
-    -ScanDir "C:\repos\my_project" `
-    -Exclude "legacy_stub.cpp", "\src\test\exclude"
-
-# 3. Pass exclusions as a single comma-separated string (convenient for GitLab CI variables)
-powershell -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 `
-    -ScanDir "C:\repos\my_project" `
-    -Exclude "legacy_stub.cpp,\src\test\exclude"
+// Preceding-line deviation
+// MISRA-DEVIATION[MISRA2023-8-2-3]: Legacy C driver API requires non-const pointer
+int* p = const_cast<int*>(cp);
 ```
 
-#### `.gitlab-ci.yml` Integration Example
+- **Mandatory Rules Cannot Be Deviated:** Any `MISRA-DEVIATION` targeting a MISRA C++:2023 **Mandatory** rule (`6-8-2`, `8-18-1`, `11-6-2`, `25-5-2`, `25-5-3`) is ignored and remains a confirmed violation.
+- **Rationale Required:** A deviation comment with an empty rationale after `:` is rejected.
+- **Baseline Override:** Pass `--ignore-deviations` to report all findings without applying inline deviations.
+
+---
+
+### CI/CD Integration (`run_misra_ci.ps1` & Native CLI)
+
+You can invoke `misra_checker.exe` directly in GitLab CI / GitHub Actions using `--standard`, `--exclude`, `--json`, and `--sarif`, or use the included `run_misra_ci.ps1` wrapper for legacy PowerShell pipelines.
 
 ```yaml
 stages:
@@ -166,22 +162,19 @@ misra_cpp_check:
   stage: static_analysis
   tags:
     - windows
-  variables:
-    MISRA_SCAN_DIR: "$CI_PROJECT_DIR"
-    # Comma-separated exclusions: specific file, wildcard, or folder path
-    MISRA_EXCLUDES: "test.h,*.h,\\src\\test\\exclude"
-    MISRA_CHECKER_EXE: "C:\\tools\\misra\\misra_checker.exe"
-    MISRA_REPORT_FILE: "$CI_PROJECT_DIR\\misra_output.html"
   script:
-    - powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1
-        -ScanDir "$env:MISRA_SCAN_DIR"
-        -Exclude "$env:MISRA_EXCLUDES"
-        -CheckerExe "$env:MISRA_CHECKER_EXE"
-        -OutputFile "$env:MISRA_REPORT_FILE"
+    - .\build\Release\misra_checker.exe "$CI_PROJECT_DIR"
+        --standard=2023
+        --exclude="test.h,*Test.cpp,\src\legacy\exclude"
+        --output="$CI_PROJECT_DIR\misra_output.html"
+        --json="$CI_PROJECT_DIR\misra_report.json"
+        --sarif="$CI_PROJECT_DIR\misra_report.sarif"
   artifacts:
     when: always
     paths:
       - misra_output.html
+      - misra_report.json
+      - misra_report.sarif
     expire_in: 30 days
 ```
 
@@ -192,26 +185,29 @@ misra_cpp_check:
 ```text
 argv (directory / files / -p compile_commands.json)
   └─ main() [src/main.cpp]:
-       ├─ Parses CLI options (--project-root, --output) & discovers .cpp/.c/.cc files (skipping .cxx/.hpp)
+       ├─ Parses CLI options (--standard, --category, --enable-rule, --disable-rule,
+       │  --exclude, --include-dir, --cxx-std, --output, --json, --sarif, --ignore-deviations)
+       ├─ Discovers eligible .cpp/.c/.cc files (skipping .cxx, .hpp, external dirs, --exclude)
        ├─ Initializes shared ViolationStore and GlobalSymbolDatabase
-       ├─ Instantiates and registers all 39 Rule checkers
-       └─ Runs ClangTool over every translation unit:
+       ├─ Queries RuleRegistry for enabled MISRA 2008 / 2023 checkers
+       └─ Runs isolated parallel ClangTool workers (with timeout + Windows SEH protection):
             └─ MisraChecker (ASTFrontendAction) [src/MisraChecker.cpp]
                  └─ CreateASTConsumer(ci, file):
-                      ├─ Attaches MisraPPCallbacks (Rule 16 preprocessor tracking)
+                      ├─ Attaches MisraPPCallbacks (preprocessor tracking)
                       └─ Returns MisraConsumer
                            └─ HandleTranslationUnit(ctx):
-                                └─ For each Rule:
-                                     ├─ Injects store_, db_, ctx_
-                                     ├─ rule->registerMatchers(finder)
-                                     └─ finder.matchAST(ctx)
-                                          ├─ File-level rules    → Rule::report() → ViolationStore
-                                          └─ Project-level rules → GlobalSymbolDatabase::record*()
+                                ├─ Scopes AST traversal to project declarations only
+                                ├─ Registers all enabled rules on ONE shared MatchFinder
+                                └─ finder.matchAST(ctx) (single AST pass per TU)
+                                     ├─ Shared helpers [src/analysis/*]: CFG, Alias, Lifetime, C++17/Stdlib
+                                     ├─ File-level rules    → Rule::report() → ViolationStore
+                                     └─ Project-level rules → GlobalSymbolDatabase::add*()
   └─ Post-TU Project Evaluation [src/main.cpp]:
-       ├─ db.evaluateAll(store)  (evaluates cross-TU rules 0-1-3, 3-2-2, 3-2-3, 3-9-1)
-       └─ store.finalize(outputPath):
-            ├─ ViolationStore::applyPrecedence() (resolves same-line conflicts)
-            └─ Prints plain-text report to stdout and writes HTML report to misra_output.html
+       ├─ db.evaluateAll(store)  (cross-TU 0-1-3, 0-1-10, 3-2-2, 3-2-3, 3-9-1, 6-2-1, 6-2-2)
+       └─ store.finalize(outputPath) + optional writeJsonReport() / writeSarifReport():
+            ├─ Evaluates inline deviations (rejecting Mandatory) & Qt false-positive exclusions
+            ├─ Applies category-aware precedence (Mandatory > Required > Advisory)
+            └─ Outputs console summary, HTML report, and optional JSON / SARIF 2.1.0 files
 ```
 
 ---
@@ -219,31 +215,82 @@ argv (directory / files / -p compile_commands.json)
 ## 5. Source Layout
 
 ```text
-run_misra_ci.ps1                      # CI/CD PowerShell wrapper with file/wildcard/folder exclusions
+run_misra_ci.ps1                      # Legacy PowerShell CI wrapper (optional)
 src/
-├── main.cpp                          # CLI entry point, source discovery, rule registration
-├── MisraChecker.h / .cpp             # ASTFrontendAction, ASTConsumer, PPCallbacks wiring
-├── Rule.h / .cpp                     # Abstract Rule base class, ParentBuilder, isReachable(), report()
-├── ViolationStore.h / .cpp           # Violation storage, deduplication, precedence resolution, report output
-├── ProjectFileFilter.h / .cpp        # Normalizes paths and filters out external/system headers
-├── GlobalSymbolDatabase.h / .cpp     # Cross-TU symbol table for project-level rules
+├── main.cpp                          # Standalone CLI, parallel SEH/timeout runner, report export
+├── MisraChecker.h / .cpp             # ASTFrontendAction, single-pass MatchFinder ASTConsumer
+├── Rule.h / .cpp                     # Abstract Rule base class, standard/category metadata, report()
+├── RuleMetadata.h / .cpp             # Static catalog of all 69 MISRA 2008 & 2023 rule definitions
+├── RuleRegistry.h / .cpp             # Central rule factory & standard/category/ID filter
+├── ViolationStore.h / .cpp           # Storage, deviation governance, precedence, HTML/JSON/SARIF output
+├── ProjectFileFilter.h / .cpp        # Path canonicalisation, .cxx/.hpp skip, --exclude glob/dir filter
+├── GlobalSymbolDatabase.h / .cpp     # Cross-TU symbol database (2008 + MISRA2023-6-2-2)
+├── analysis/                         # Shared static analysis helpers
+│   ├── CFGRunner.h / .cpp            # Clang CFG builder, reachability, generic forward dataflow
+│   ├── AliasOverlap.h / .cpp         # Assignment/union/memory-range overlap analysis
+│   ├── LifetimeAnalysis.h / .cpp     # Local variable escape (return, lambda capture, uncaught throw)
+│   └── Cxx17AndStdlibHelpers.h / .cpp# C++17 attributes, stdlib const-return & non-reentrant classifiers
 └── rules/
-    ├── Rule0/                        # Rules 0-1-1, 0-1-3, 0-1-6, 0-1-7, 0-1-8, 0-1-9, 0-1-10
-    ├── Rule2/                        # Rules 2-10-1, 2-10-2, 2-10-3, 2-10-4, 2-10-6
-    ├── Rule3/                        # Rules 3-1-1, 3-2-2, 3-2-3, 3-9-1
-    ├── Rule5/                        # Rules 5-0-4, 5-0-6, 5-0-8, 5-2-4, 5-3-1
-    ├── Rule6/                        # Rules 6-2-1, 6-4-5, 6-5-1, 6-6-5
-    ├── Rule7/                        # Rules 7-1-1, 7-3-1
-    ├── Rule9/                        # Rules 9-3-1, 9-3-3, 9-5-1
-    ├── Rule11/                       # Rule 11-0-1
-    ├── Rule15/                       # Rules 15-3-5, 15-3-6, 15-3-7, 15-5-1
-    ├── Rule16/                       # Rules 16-0-1, 16-0-6, 16-2-1 + PreprocessorTracker.h
-    └── Rule18/                       # Rule 18-4-1
+    ├── Rule0/ .. Rule18/             # 39 MISRA C++:2008 rule checkers
+    └── misra2023/
+        ├── Mandatory/                # 5 Mandatory rules (Rule6, Rule8, Rule11, Rule25)
+        └── Required/                 # Dedicated 2023 Required checkers (Rule6, 7, 8, 9, 13, 21, 28)
+tests/
+├── ViolationStorePrecedenceTest.cpp  # CTest #1: Precedence, formatting, deviations, cross-TU, JSON/SARIF
+├── AnalysisHelpersTest.cpp           # CTest #2: Shared CFG, alias, lifetime, C++17 helper unit tests
+├── MisraVerificationHarnessTest.cpp  # CTest #3: Automated end-to-end // Noncompliant harness
+├── Rule0/ .. Rule18/                 # MISRA C++:2008 rule fixtures
+└── misra2023/
+    ├── Mandatory/                    # Mandatory rule fixtures + Compliant_Mandatory2023.cpp
+    ├── Required/                     # Required & Modern C++17 fixtures + CrossTU/ + Compliant files
+    └── Deviations/                   # DeviationGovernance_2023.cpp
 ```
 
 ---
 
-## 6. Implemented MISRA C++:2008 Rules (39 Rules)
+## 6. Implemented Rules (69 Total)
+
+### A. MISRA C++:2023 Mandatory Rules (5 Rules — Cannot Be Deviated)
+
+| Chapter | Rule ID | Description | Scope |
+| :--- | :--- | :--- | :--- |
+| **Chapter 6** | `MISRA2023-6-8-2` | A function must not return a reference or a pointer to a local variable with automatic storage duration. | TU / AST + Lifetime |
+| **Chapter 8** | `MISRA2023-8-18-1` | An object or subobject must not be copied to an overlapping object. | TU / AST + Alias |
+| **Chapter 11** | `MISRA2023-11-6-2` | The value of an object must not be read before it has been set. | TU / CFG Dataflow |
+| **Chapter 25** | `MISRA2023-25-5-2` | Pointers returned by `localeconv`, `getenv`, `setlocale`, or `strerror` must only be used as pointer to `const`. | TU / AST + Stdlib |
+| **Chapter 25** | `MISRA2023-25-5-3` | Pointers returned by `asctime`, `ctime`, `gmtime`, `localtime`, `localeconv`, `getenv`, `setlocale`, or `strerror` must not be used after a subsequent call to the same function. | TU / CFG Dataflow |
+
+### B. MISRA C++:2023 Required Rules (25 Rules)
+
+| Chapter | Rule ID | Description | Scope |
+| :--- | :--- | :--- | :--- |
+| **Chapter 0** | `MISRA2023-0-0-1` | A function shall not contain unreachable statements. | TU / CFG |
+| | `MISRA2023-0-1-2` | The value returned by a non-void, non-operator function shall be used. | TU / AST |
+| **Chapter 6** | `MISRA2023-6-2-1` | The One Definition Rule shall not be violated. | Project + TU |
+| | `MISRA2023-6-2-2` | All declarations of a variable or function shall have the same type. | Project + Cross-TU |
+| | `MISRA2023-6-4-1` | A variable declared in an inner scope shall not hide a variable declared in an outer scope. | TU / AST |
+| | `MISRA2023-6-7-2` | Global variables shall not be used (`const`/`constexpr` permitted). | TU / AST |
+| **Chapter 7** | `MISRA2023-7-0-2` | There shall be no conversion to type `bool`. | TU / AST |
+| | `MISRA2023-7-0-6` | Assignment between numeric types shall be appropriate. | TU / AST |
+| | `MISRA2023-7-11-1` | `nullptr` shall be the only form of the null-pointer-constant. | TU / AST |
+| **Chapter 8** | `MISRA2023-8-1-1` | A non-transient lambda shall not implicitly capture `this`. | TU / AST |
+| | `MISRA2023-8-2-2` | C-style casts and functional notation casts shall not be used. | TU / AST |
+| | `MISRA2023-8-2-3` | A cast shall not remove any `const` or `volatile` qualification from the type accessed via a pointer or reference. | TU / AST |
+| | `MISRA2023-8-2-5` | `reinterpret_cast` shall not be used. | TU / AST |
+| **Chapter 9** | `MISRA2023-9-4-2` | The structure of a `switch` statement shall be appropriate (C++17 `[[fallthrough]]` and `return` supported). | TU / AST |
+| | `MISRA2023-9-6-4` | A function declared with the `[[noreturn]]` attribute shall not return. | TU / CFG |
+| **Chapter 12** | `MISRA2023-12-3-1` | The `union` keyword shall not be used. | TU / AST |
+| **Chapter 13** | `MISRA2023-13-3-1` | User-declared member functions shall use `virtual`, `override`, and `final` appropriately. | TU / AST |
+| **Chapter 18** | `MISRA2023-18-3-2` | An exception of class type shall be caught by reference. | TU / AST |
+| | `MISRA2023-18-4-1` | Exception-unfriendly functions (e.g. destructors) shall not exit with an exception. | TU / AST |
+| **Chapter 19** | `MISRA2023-19-0-1` | `#include` directives in a file shall only be preceded by other preprocessor directives or comments. | Preprocessor + AST |
+| | `MISRA2023-19-3-4` | Parentheses shall be used to ensure macro arguments are expanded appropriately. | Preprocessor |
+| **Chapter 21** | `MISRA2023-21-2-1` | `atof`, `atoi`, `atol`, and `atoll` from `<cstdlib>` shall not be used. | TU / AST |
+| | `MISRA2023-21-2-3` | `system` from `<cstdlib>` shall not be used. | TU / AST |
+| **Chapter 28** | `MISRA2023-28-6-1` | The argument to `std::move` shall be a non-`const` lvalue. | TU / AST |
+| | `MISRA2023-28-6-3` | An object shall not be used while in a potentially moved-from state. | TU / CFG Dataflow |
+
+### C. MISRA C++:2008 Rules (39 Rules)
 
 | Group | Rule ID | MISRA C++:2008 Rule Description | Scope |
 | :--- | :--- | :--- | :--- |
@@ -289,36 +336,34 @@ src/
 
 ### Same-Line Reporting Precedence
 
-When multiple rules flag the same `(file, line)`, `ViolationStore::applyPrecedence()` selects the winning violation according to the following rule group priority (highest to lowest):
+When multiple rules flag the same `(file, line)`, `ViolationStore::applyPrecedence()` selects the highest-priority finding:
 
-1. **Rule 15**
-2. **Rule 18**
-3. **Rule 5**
-4. **Rule 3**
-5. **Rule 16**
-6. **Rule 7**
-7. **Rule 9**
-8. **Rule 11**
-9. **Rule 2**
-10. **Rule 6**
-11. **Rule 0**
-
-*Exception:* Any **Rule 0-1-x** violation takes precedence over **Rule 6-6-5** on the same line.
+1. **MISRA C++:2023 Mandatory rules** (Rank `0` — always outrank all Required and Advisory rules across both standards).
+2. **MISRA C++:2023 Required chapter order:** `18 > 28/21 > 8 > 7 > 6 > 19 > 13/12 > 9 > 0`.
+3. **MISRA C++:2008 rule group order:** `15 > 18 > 5 > 3 > 16 > 7 > 9 > 11 > 2 > 6 > 0` (*exception: any Rule `0-1-x` outranks Rule `6-6-5`*).
+4. **Advisory rules** (Rank `12`).
 
 ---
 
 ## 7. Implementation Reports
 
-Detailed design, AST/preprocessor detection logic, and test verification results for each rule group are documented in:
+Detailed design, AST/CFG/preprocessor detection logic, and test verification results for every rule group/chapter are documented in:
 
-- [Rule0_ImplementationReport.txt](Rule0_ImplementationReport.txt)
-- [Rule2_ImplementationReport.txt](Rule2_ImplementationReport.txt)
-- [Rule3_ImplementationReport.txt](Rule3_ImplementationReport.txt)
-- [Rule5_ImplementationReport.txt](Rule5_ImplementationReport.txt)
-- [Rule6_ImplementationReport.txt](Rule6_ImplementationReport.txt)
-- [Rule7_ImplementationReport.txt](Rule7_ImplementationReport.txt)
-- [Rule9_ImplementationReport.txt](Rule9_ImplementationReport.txt)
-- [Rule11_ImplementationReport.txt](Rule11_ImplementationReport.txt)
-- [Rule15_ImplementationReport.txt](Rule15_ImplementationReport.txt)
-- [Rule16_ImplementationReport.txt](Rule16_ImplementationReport.txt)
-- [Rule18_ImplementationReport.txt](Rule18_ImplementationReport.txt)
+- [Rule0_ImplementationReport.txt](Rule0_ImplementationReport.txt) (MISRA 2008 Rule 0 + MISRA 2023 Chapter 0)
+- [Rule2_ImplementationReport.txt](Rule2_ImplementationReport.txt) (MISRA 2008 Rule 2)
+- [Rule3_ImplementationReport.txt](Rule3_ImplementationReport.txt) (MISRA 2008 Rule 3)
+- [Rule5_ImplementationReport.txt](Rule5_ImplementationReport.txt) (MISRA 2008 Rule 5)
+- [Rule6_ImplementationReport.txt](Rule6_ImplementationReport.txt) (MISRA 2008 Rule 6 + MISRA 2023 Chapter 6)
+- [Rule7_ImplementationReport.txt](Rule7_ImplementationReport.txt) (MISRA 2008 Rule 7 + MISRA 2023 Chapter 7)
+- [Rule8_ImplementationReport.txt](Rule8_ImplementationReport.txt) (MISRA 2023 Chapter 8)
+- [Rule9_ImplementationReport.txt](Rule9_ImplementationReport.txt) (MISRA 2008 Rule 9 + MISRA 2023 Chapter 9)
+- [Rule11_ImplementationReport.txt](Rule11_ImplementationReport.txt) (MISRA 2008 Rule 11 + MISRA 2023 Chapter 11)
+- [Rule12_ImplementationReport.txt](Rule12_ImplementationReport.txt) (MISRA 2023 Chapter 12)
+- [Rule13_ImplementationReport.txt](Rule13_ImplementationReport.txt) (MISRA 2023 Chapter 13)
+- [Rule15_ImplementationReport.txt](Rule15_ImplementationReport.txt) (MISRA 2008 Rule 15)
+- [Rule16_ImplementationReport.txt](Rule16_ImplementationReport.txt) (MISRA 2008 Rule 16)
+- [Rule18_ImplementationReport.txt](Rule18_ImplementationReport.txt) (MISRA 2008 Rule 18 + MISRA 2023 Chapter 18)
+- [Rule19_ImplementationReport.txt](Rule19_ImplementationReport.txt) (MISRA 2023 Chapter 19)
+- [Rule21_ImplementationReport.txt](Rule21_ImplementationReport.txt) (MISRA 2023 Chapter 21)
+- [Rule25_ImplementationReport.txt](Rule25_ImplementationReport.txt) (MISRA 2023 Chapter 25)
+- [Rule28_ImplementationReport.txt](Rule28_ImplementationReport.txt) (MISRA 2023 Chapter 28)

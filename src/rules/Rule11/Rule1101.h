@@ -10,11 +10,12 @@ namespace misra {
 class Rule1101 : public Rule,
                  public clang::ast_matchers::MatchFinder::MatchCallback {
 public:
-    Rule1101();
-    void registerMatchers(clang::ast_matchers::MatchFinder& finder) override;
+  Rule1101();
+  void registerMatchers(clang::ast_matchers::MatchFinder &finder) override;
 
-    // MatchCallback
-    void run(const clang::ast_matchers::MatchFinder::MatchResult& result) override;
+  // MatchCallback
+  void
+  run(const clang::ast_matchers::MatchFinder::MatchResult &result) override;
 };
 
 } // namespace misra

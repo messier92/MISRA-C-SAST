@@ -2,6 +2,7 @@
 #define MISRA_VIOLATION_STORE_H
 
 #include "ProjectFileFilter.h"
+#include "RuleMetadata.h"
 
 #include <cstdint>
 #include <map>
@@ -67,6 +68,33 @@ public:
     /// Set an optional tag for the report (e.g. timestamp, commit hash).
     void setReportTag(const std::string& tag);
 
+    /// Set the default standard label used when no rules of that standard are registered yet.
+    void setDefaultStandard(MisraStandard std) { defaultStandard_ = std; }
+
+    /// Enable or disable honoring inline `// MISRA-DEVIATION[<rule>]: <rationale>` comments.
+    /// Mandatory rules are never suppressed regardless of this setting.
+    void setHonorDeviations(bool honor) { honorDeviations_ = honor; }
+
+    /// Returns false if `ruleId` is a Mandatory rule (which cannot be deviated under MISRA).
+    static bool isDeviationAllowed(const std::string& ruleId);
+
+    /// Check the offending line (and immediately preceding line) of `file` for a valid
+    /// `MISRA-DEVIATION[<rule-id>]: <rationale>` comment matching `ruleId`.
+    /// Returns true and writes the rationale to `outRationale` only when allowed and non-empty.
+    static bool findInlineDeviation(const std::string& file,
+                                    uint32_t line,
+                                    const std::string& ruleId,
+                                    std::string* outRationale = nullptr);
+
+    /// Add user-specified file/wildcard/directory exclusion patterns to the filter.
+    void addExcludePattern(const std::string& pattern) { filter_.addExcludePattern(pattern); }
+    void addExcludePatterns(const std::vector<std::string>& patterns) {
+        filter_.addExcludePatterns(patterns);
+    }
+
+    /// Returns true if `ruleId` has been registered in this store.
+    bool isRuleRegistered(const std::string& ruleId) const;
+
     // ── Precedence & Output ────────────────────────────────────
 
     /// Resolve false-positive exclusions and reporting conflicts when multiple
@@ -80,7 +108,7 @@ public:
     bool isFalsePositiveViolation(const Violation& v,
                                   std::string* outJustification = nullptr) const;
 
-    /// Returns the precedence rank (1 = highest, 11 = lowest) for a rule ID.
+    /// Returns the precedence rank (0 = Mandatory, 1..11 = Required, 12 = Advisory/default).
     static int getRulePrecedenceRank(const std::string& ruleId);
 
     /// Returns true if `lhs` takes reporting precedence over `rhs` on the same line.
@@ -97,6 +125,21 @@ public:
 
     /// Escape special HTML characters (&, <, >, ") so text renders safely in HTML.
     static std::string escapeHtml(const std::string& text);
+
+    /// Escape special JSON characters (", \, control chars) for JSON/SARIF output.
+    static std::string escapeJson(const std::string& text);
+
+    /// Render finalized findings as a machine-readable JSON string.
+    std::string renderJsonReport() const;
+
+    /// Render finalized findings as an OASIS SARIF 2.1.0 JSON string.
+    std::string renderSarifReport() const;
+
+    /// Write the structured JSON report atomically to `outputPath`.
+    bool writeJsonReport(const std::string& outputPath) const;
+
+    /// Write the OASIS SARIF 2.1.0 report atomically to `outputPath`.
+    bool writeSarifReport(const std::string& outputPath) const;
 
     /// Resolve a rule ID (e.g. "MISRA-0-1-1") to its canonical rule definition
     /// sourced from misra_definitions.txt, falling back to `ruleId` if unknown.
@@ -156,6 +199,8 @@ private:
     std::vector<std::string>                         scannedFiles_;
     std::vector<std::pair<std::string, std::string>> failedFiles_;
     std::string                                      reportTag_;
+    MisraStandard                                    defaultStandard_ = MisraStandard::Cpp2008;
+    bool                                             honorDeviations_ = true;
 };
 
 } // namespace misra

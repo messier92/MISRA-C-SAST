@@ -123,3 +123,38 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 -ScanDir 
 
 - **Unresolved Issues:** None. `Rule1101` (`MISRA-11-0-1`) is implemented, integrated, built, and verified across `tests/Rule11`, CTest unit tests, CI wrapper workflow, and all existing rule suites (`Rule0` through `Rule18`).
 - **New Dependencies:** None. Only existing Clang (`clangAST`, `clangASTMatchers`, `clangBasic`) and C++17 standard library facilities were used.
+
+---
+
+## MISRA C++:2023 Chapter 11 Addendum (`MISRA2023-11-6-2` Mandatory)
+
+### 1. MISRA C++:2023 Rule Implemented
+
+- **MISRA2023-11-6-2 (Mandatory) — The value of an object must not be read before it has been set ([`Rule2023_1162`](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Mandatory/Rule11/Rule2023_1162.cpp)):**
+  - Uses Clang CFG forward dataflow analysis ([`CFGRunner`](file:///c:/Users/HanLo/Projects/misra/src/analysis/CFGRunner.cpp)) with intersection meet across control-flow branches: a local variable is considered definitely initialized at a join point only if it was initialized on **all** reachable incoming paths.
+  - Detects reads of uninitialized local scalar/struct/pointer variables (including dereferencing an uninitialized pointer such as `*pi` when `pi` was only conditionally set).
+  - Inspects `CXXConstructorDecl` definitions and member initializer lists (`ctor->inits()`) plus CFG flow through constructor bodies to detect constructors that leave non-static built-in/pointer data members uninitialized on at least one path (e.g., member `_c` initialized only inside an `if` branch).
+  - Conservative handling of output parameters (`&var` or non-`const` reference arguments) marks the variable as set to avoid false positives on C-style out-params.
+  - As a **Mandatory** rule, `MISRA2023-11-6-2` has top precedence (rank `0`) and cannot be suppressed by inline `MISRA-DEVIATION` comments.
+
+### 2. Files Changed for MISRA C++:2023 Chapter 11
+
+| File | Purpose |
+| :--- | :--- |
+| [Rule2023_1162.h](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Mandatory/Rule11/Rule2023_1162.h) / [Rule2023_1162.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Mandatory/Rule11/Rule2023_1162.cpp) | Implemented Mandatory Rule `MISRA2023-11-6-2` for local variables, pointer dereferences, and constructor member initialization. |
+| [CFGRunner.h](file:///c:/Users/HanLo/Projects/misra/src/analysis/CFGRunner.h) / [CFGRunner.cpp](file:///c:/Users/HanLo/Projects/misra/src/analysis/CFGRunner.cpp) | Shared CFG builder and generic forward dataflow solver. |
+| [Rule1162.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Mandatory/Rule11/Rule1162.cpp) / [Compliant_Mandatory2023.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Mandatory/Compliant_Mandatory2023.cpp) | Noncompliant and compliant test fixtures for `MISRA2023-11-6-2`. |
+
+### 3. Tests Executed & Results
+
+```powershell
+.\build\Release\misra_checker.exe tests\misra2023\Mandatory --standard=2023 --category=mandatory
+ctest --test-dir build --output-on-failure
+```
+
+- **Result:** **PASS** — `Rule1162.cpp` reported **3/3** exact `MISRA2023-11-6-2` violations:
+  - Line 20: uninitialized local `val` read on conditional path.
+  - Line 39: constructor leaves member `_c` uninitialized on at least one path.
+  - Line 53: uninitialized pointer `pi` dereferenced.
+  - `Compliant_Mandatory2023.cpp`: **0** violations. Verified automatically by `MisraVerificationHarnessTest` (`ctest` 3/3 passed).
+

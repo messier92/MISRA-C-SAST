@@ -52,6 +52,9 @@ public:
     /// Record a declaration / definition for ODR and consistency checks.
     void addDeclaration(const DeclRecord& rec);
 
+    /// Record an external variable/C-linkage function declaration for MISRA C++:2023 Rule 6-2-2.
+    void addExternalDecl2023(const DeclRecord& rec);
+
     /// Record an identifier for uniqueness / hiding checks.
     void addIdentifier(const IdentifierRecord& rec);
 
@@ -87,8 +90,12 @@ private:
     /// Check for external-linkage functions defined but never called across the project (MISRA 0-1-10).
     void evalUnusedFunctions(ViolationStore& store) const;
 
+    /// Check cross-TU type consistency for MISRA C++:2023 Rule 6-2-2.
+    void evalInconsistentTypes2023(ViolationStore& store) const;
+
     mutable std::mutex             mutex_;
     std::vector<DeclRecord>        declarations_;
+    std::vector<DeclRecord>        externalDecls2023_;
     std::vector<IdentifierRecord>  identifiers_;
     std::vector<FunctionDefRecord> functionDefs_;
     std::set<std::string>          referencedFunctions_;

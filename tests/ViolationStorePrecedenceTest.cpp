@@ -894,6 +894,240 @@ void testRule1101MetadataAndPrecedence() {
     REQUIRE(store.getViolations()[0].ruleId == "MISRA-11-0-1");
 }
 
+/// 15. Test MISRA C++:2023 metadata, Mandatory > Required precedence,
+///     multi-standard report rendering, and native ProjectFileFilter exclusions.
+void testMisra2023MetadataPrecedenceAndNativeExclusions() {
+    // 1. Canonical metadata and display normalization for the 5 Mandatory 2023 rules.
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-6-8-2") ==
+            "No Returning Reference or Pointer to Local Automatic Variable");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-8-18-1") ==
+            "No Copying Object or Subobject to Overlapping Object");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-11-6-2") ==
+            "No Reading Value of Object Before Initialization");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-25-5-2") ==
+            "Pointers from `localeconv`, `getenv`, `setlocale`, `strerror` Used Only as `const`");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-25-5-3") ==
+            "No Using Non-Reentrant Standard Library Pointer After Subsequent Call");
+
+    // Dotted and display forms canonicalize to the same internal rule ID.
+    REQUIRE(misra::canonicalizeRuleId("MISRA2023-8.18.1") == "MISRA2023-8-18-1");
+    REQUIRE(misra::canonicalizeRuleId("MISRA C++:2023 6-8-2") == "MISRA2023-6-8-2");
+    REQUIRE(ViolationStore::normalizeRuleId("MISRA2023-8-18-1") == "MISRA C++:2023 8-18-1");
+
+    // 2. Mandatory MISRA 2023 rules strictly outrank all Required rules (both 2008 and 2023).
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-8-18-1") == 0);
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-8-18-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA-15-3-5"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-6-8-2") <
+            ViolationStore::getRulePrecedenceRank("MISRA-5-2-4"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-8-18-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA2023-18-3-2"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-8-2-2") <
+            ViolationStore::getRulePrecedenceRank("MISRA2023-0-0-1"));
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-8-2-2") ==
+            "C-Style and Functional Notation Casts Shall Not Be Used");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-9-4-2") ==
+            "Appropriate Switch Statement Structure and Clause Termination");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-12-3-1") ==
+            "The `union` Keyword Shall Not Be Used");
+
+    {
+        ViolationStore store("");
+        store.addViolation(makeViolation("overlap.cpp", 15, 3, "MISRA-15-3-5", "2008 rule"));
+        store.addViolation(makeViolation("overlap.cpp", 15, 3, "MISRA2023-8-18-1",
+                                         "Overlapping copy [MISRA2023-8-18-1]"));
+        store.applyPrecedence();
+        REQUIRE(store.getViolations().size() == 1);
+        REQUIRE(store.getViolations()[0].ruleId == "MISRA2023-8-18-1");
+    }
+
+    // 3. Standalone MISRA 2023 report rendering.
+    {
+        ViolationStore store("C:\\repo\\proj23");
+        store.registerRule("MISRA2023-8-18-1");
+        store.registerRule("MISRA2023-6-8-2");
+        store.addViolation(makeViolation("C:\\repo\\proj23\\sample.cpp", 15, 3, "MISRA2023-8-18-1",
+                                         "Union member copied to overlapping member [MISRA2023-8-18-1]"));
+
+        std::ostringstream capturedCout;
+        std::streambuf* oldBuf = std::cout.rdbuf(capturedCout.rdbuf());
+        const std::string tempPath = "temp_misra2023_report.html";
+        size_t total = store.finalize(tempPath);
+        std::cout.rdbuf(oldBuf);
+        std::remove(tempPath.c_str());
+
+        REQUIRE(total == 1);
+        std::string report = capturedCout.str();
+        REQUIRE(report.find("MISRA C++:2023 Static Analysis Report") != std::string::npos);
+        REQUIRE(report.find("[1] MISRA C++ 2023 (MISRA2023) [Mandatory: 1, Required: 0]") != std::string::npos);
+        REQUIRE(report.find("[1] No Copying Object or Subobject to Overlapping Object (MISRA C++:2023 8-18-1) [Mandatory]") != std::string::npos);
+        REQUIRE(report.find("15: Union member copied to overlapping member [MISRA2023-8-18-1]") != std::string::npos);
+    }
+
+    // 4. Native ProjectFileFilter --exclude patterns (exact file, wildcard, directory).
+    {
+        misra::ProjectFileFilter filter("C:\\repo");
+        filter.addExcludePattern("test.h, mock_*.cpp; \\src\\legacy\\exclude");
+        filter.addExcludePattern("*/generated/*");
+
+        REQUIRE(filter.isProjectFile("C:\\repo\\src\\main.cpp"));
+        REQUIRE(filter.isProjectFile("C:\\repo\\include\\engine.h"));
+        REQUIRE(!filter.isProjectFile("C:\\repo\\include\\test.h"));
+        REQUIRE(!filter.isProjectFile("C:\\repo\\tests\\mock_sensor.cpp"));
+        REQUIRE(!filter.isProjectFile("C:\\repo\\src\\legacy\\exclude\\old.cpp"));
+        REQUIRE(!filter.isProjectFile("C:\\repo\\src\\legacy\\exclude\\sub\\hdr.h"));
+        REQUIRE(!filter.isProjectFile("C:\\repo\\src\\generated\\auto.cpp"));
+    }
+}
+
+/// 16. Test MISRA C++:2023 Phase 5 metadata, chapter precedence, and
+///     cross-TU MISRA2023-6-2-2 GlobalSymbolDatabase evaluation.
+void testMisra2023Phase5RulesAndCrossTuEvaluation() {
+    // 1. Metadata definitions for Phase 5 rules.
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-6-2-2") ==
+            "All Declarations of a Variable or Function Shall Have the Same Type");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-6-7-2") ==
+            "Global Variables Shall Not Be Used");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-7-11-1") ==
+            "`nullptr` Shall Be the Only Form of the Null-Pointer-Constant");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-8-1-1") ==
+            "Non-Transient Lambda Shall Not Implicitly Capture `this`");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-8-2-3") ==
+            "A Cast Shall Not Remove `const` or `volatile` Qualification");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-8-2-5") ==
+            "`reinterpret_cast` Shall Not Be Used");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-9-6-4") ==
+            "A Function Declared `[[noreturn]]` Shall Not Return");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-13-3-1") ==
+            "Appropriate Use of `virtual`, `override`, and `final` Specifiers");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-21-2-1") ==
+            "The Library Functions `atof`, `atoi`, `atol` and `atoll` Shall Not Be Used");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-21-2-3") ==
+            "The Library Function `system` Shall Not Be Used");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-28-6-1") ==
+            "The Argument to `std::move` Shall Be a Non-`const` Lvalue");
+    REQUIRE(ViolationStore::getRuleDefinition("MISRA2023-28-6-3") ==
+            "An Object Shall Not Be Used While in a Potentially Moved-From State");
+
+    // 2. Precedence: Mandatory (0) < Required 28/21 (2) < Required 8 (3) < Required 13 (7) < Required 0 (10).
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-6-8-2") <
+            ViolationStore::getRulePrecedenceRank("MISRA2023-28-6-3"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-28-6-3") <
+            ViolationStore::getRulePrecedenceRank("MISRA2023-8-2-5"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-8-2-5") <
+            ViolationStore::getRulePrecedenceRank("MISRA2023-13-3-1"));
+    REQUIRE(ViolationStore::getRulePrecedenceRank("MISRA2023-13-3-1") <
+            ViolationStore::getRulePrecedenceRank("MISRA2023-0-0-1"));
+
+    // 3. Cross-TU MISRA2023-6-2-2 evaluation: emits only when MISRA2023-6-2-2 is registered.
+    {
+        misra::GlobalSymbolDatabase db;
+        misra::GlobalSymbolDatabase::DeclRecord a;
+        a.qualifiedName = "var:sharedCalibrationLimit";
+        a.file          = "C:\\proj23\\a.cpp";
+        a.line          = 5;
+        a.col           = 18;
+        a.type          = "const int";
+        db.addExternalDecl2023(a);
+
+        misra::GlobalSymbolDatabase::DeclRecord b;
+        b.qualifiedName = "var:sharedCalibrationLimit";
+        b.file          = "C:\\proj23\\b.cpp";
+        b.line          = 5;
+        b.col           = 21;
+        b.type          = "const double";
+        db.addExternalDecl2023(b);
+
+        misra::GlobalSymbolDatabase::DeclRecord ok1{"var:matchingVersion", "C:\\proj23\\a.cpp", 4, 18, false, "const int"};
+        misra::GlobalSymbolDatabase::DeclRecord ok2{"var:matchingVersion", "C:\\proj23\\b.cpp", 4, 18, false, "const int"};
+        db.addExternalDecl2023(ok1);
+        db.addExternalDecl2023(ok2);
+
+        // When MISRA2023-6-2-2 is NOT registered, nothing is emitted.
+        ViolationStore storeUnreg("C:\\proj23");
+        db.evaluateAll(storeUnreg);
+        REQUIRE(storeUnreg.getViolations().empty());
+
+        // When MISRA2023-6-2-2 IS registered, the conflicting declaration in b.cpp is flagged.
+        ViolationStore storeReg("C:\\proj23");
+        storeReg.registerRule("MISRA2023-6-2-2");
+        db.evaluateAll(storeReg);
+        storeReg.applyPrecedence();
+        REQUIRE(storeReg.getViolations().size() == 1);
+        REQUIRE(storeReg.getViolations()[0].ruleId == "MISRA2023-6-2-2");
+        REQUIRE(storeReg.getViolations()[0].file == "C:\\proj23\\b.cpp");
+        REQUIRE(storeReg.getViolations()[0].line == 5);
+    }
+}
+
+/// 17. Test Phase 6 inline deviation governance, Mandatory rule non-deviability,
+///     and JSON / SARIF 2.1.0 export rendering.
+void testDeviationGovernanceAndJsonSarifExport() {
+    namespace fs = std::filesystem;
+    fs::path tempDir = fs::temp_directory_path() / "misra_phase6_unit_test";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+
+    fs::path sampleCpp = tempDir / "dev_sample.cpp";
+    {
+        std::ofstream ofs(sampleCpp);
+        ofs << "int* f(const int* cp) {\n"
+            << "    int local = 1;\n"
+            << "    return &local; // MISRA-DEVIATION[MISRA2023-6-8-2]: Cannot suppress mandatory\n"
+            << "    // MISRA-DEVIATION[MISRA2023-8-2-3]: Verified safe by hardware spec\n"
+            << "    return const_cast<int*>(cp);\n"
+            << "}\n";
+    }
+
+    // Mandatory rule cannot be deviated; Required rule can.
+    REQUIRE(!ViolationStore::isDeviationAllowed("MISRA2023-6-8-2"));
+    REQUIRE(!ViolationStore::isDeviationAllowed("MISRA2023-8-18-1"));
+    REQUIRE(ViolationStore::isDeviationAllowed("MISRA2023-8-2-3"));
+    REQUIRE(ViolationStore::isDeviationAllowed("MISRA-5-2-4"));
+
+    ViolationStore store(tempDir.string());
+    store.registerRule("MISRA2023-6-8-2");
+    store.registerRule("MISRA2023-8-2-3");
+    store.setScannedFiles({sampleCpp.string()});
+    store.setReportTag("2026-12-26 11:00:00");
+    store.setDefaultStandard(misra::MisraStandard::Cpp2023);
+
+    store.addViolation(makeViolation(
+        sampleCpp.string(), 3, 12, "MISRA2023-6-8-2",
+        "Function returns a pointer to local automatic variable 'local' [MISRA2023-6-8-2]"));
+    store.addViolation(makeViolation(
+        sampleCpp.string(), 5, 12, "MISRA2023-8-2-3",
+        "Cast removes 'const' qualification [MISRA2023-8-2-3]"));
+
+    std::string jsonStr  = store.renderJsonReport();
+    std::string sarifStr = store.renderSarifReport();
+
+    // Mandatory finding on line 3 MUST remain confirmed; Required finding on line 5 MUST be excluded.
+    REQUIRE(jsonStr.find("\"totalViolations\": 1") != std::string::npos);
+    REQUIRE(jsonStr.find("\"totalExcluded\": 1") != std::string::npos);
+    REQUIRE(jsonStr.find("\"ruleId\": \"MISRA2023-6-8-2\"") != std::string::npos);
+    REQUIRE(jsonStr.find("Verified safe by hardware spec") != std::string::npos);
+
+    // SARIF 2.1.0 checks.
+    REQUIRE(sarifStr.find("\"$schema\": \"https://json.schemastore.org/sarif-2.1.0.json\"") != std::string::npos);
+    REQUIRE(sarifStr.find("\"version\": \"2.1.0\"") != std::string::npos);
+    REQUIRE(sarifStr.find("\"level\": \"error\"") != std::string::npos);
+    REQUIRE(sarifStr.find("\"level\": \"warning\"") != std::string::npos);
+    REQUIRE(sarifStr.find("\"suppressions\"") != std::string::npos);
+    REQUIRE(sarifStr.find("\"kind\": \"inSource\"") != std::string::npos);
+
+    // Writing JSON and SARIF files to disk succeeds.
+    fs::path jsonOut  = tempDir / "report.json";
+    fs::path sarifOut = tempDir / "report.sarif";
+    REQUIRE(store.writeJsonReport(jsonOut.string()));
+    REQUIRE(store.writeSarifReport(sarifOut.string()));
+    REQUIRE(fs::exists(jsonOut));
+    REQUIRE(fs::exists(sarifOut));
+
+    fs::remove_all(tempDir, ec);
+}
+
 } // namespace
 
 int main() {
@@ -911,6 +1145,9 @@ int main() {
     testRule0110GlobalEvaluationAndMetadata();
     testRule1841MetadataAndPrecedence();
     testRule1101MetadataAndPrecedence();
+    testMisra2023MetadataPrecedenceAndNativeExclusions();
+    testMisra2023Phase5RulesAndCrossTuEvaluation();
+    testDeviationGovernanceAndJsonSarifExport();
 
     std::cout << "All ViolationStore precedence tests passed successfully.\n";
     return 0;

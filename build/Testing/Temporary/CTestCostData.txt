@@ -1,2 +1,4 @@
-ViolationStorePrecedenceTest 26 0.00445327
+ViolationStorePrecedenceTest 38 0.00256939
+AnalysisHelpersTest 9 0.00884199
+MisraVerificationHarnessTest 2 1.01797
 ---

@@ -118,3 +118,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 -ScanDir 
 ### 6. Outstanding Issues
 
 - None. All seven `Rule0` rules (`0-1-1`, `0-1-3`, `0-1-6`, `0-1-7`, `0-1-8`, `0-1-9`, and `0-1-10`) are implemented, integrated, built, and validated against their specifications and tests.
+
+---
+
+## MISRA C++:2023 Chapter 0 Addendum (`MISRA2023-0-0-1`, `MISRA2023-0-1-2`)
+
+### 1. MISRA C++:2023 Rules Implemented
+
+- **MISRA2023-0-0-1 (Required) — A function shall not contain unreachable statements (adapted from [`Rule011`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule011.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule011>("MISRA2023-0-0-1")` in [`RuleRegistry.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp) with MISRA C++:2023 metadata from [`RuleMetadata.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleMetadata.cpp).
+  - Detects statements after `return`, `break`, `continue`, `throw`, `goto`, dead `if`/`while`/`for` branches with constant conditions, and statements before the first `case`/`default` in a `switch`.
+
+- **MISRA2023-0-1-2 (Required) — The value returned by a function having a non-void return type that is not an overloaded operator shall be used (adapted from [`Rule017`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule0/Rule017.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule017>("MISRA2023-0-1-2")` in [`RuleRegistry.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp).
+  - Flags unused non-void return values from non-operator calls while allowing explicit `static_cast<void>(...)` or `(void)` casts and `[[maybe_unused]]` bindings.
+
+### 2. Files Changed for MISRA C++:2023 Chapter 0
+
+| File | Purpose |
+| :--- | :--- |
+| [RuleMetadata.cpp](file:///c:/Users/HanLo/Projects/misra/src/RuleMetadata.cpp) / [RuleRegistry.cpp](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp) | Added `MISRA2023-0-0-1` and `MISRA2023-0-1-2` metadata and factory entries. |
+| [Required2023_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Noncompliant.cpp) / [Required2023_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Compliant.cpp) | Added noncompliant and compliant C++17 test cases for `0-0-1` and `0-1-2`. |
+
+### 3. Tests Executed & Results
+
+```powershell
+.\build\Release\misra_checker.exe tests\misra2023\Required --standard=2023 --category=required
+ctest --test-dir build --output-on-failure
+```
+
+- **Result:** **PASS** — `Required2023_Noncompliant.cpp` flagged `MISRA2023-0-0-1` (lines 16–17) and `MISRA2023-0-1-2` (line 23); `Required2023_Compliant.cpp` and `ModernCxx17_Compliant.cpp` reported `0` violations. Verified automatically by `MisraVerificationHarnessTest` (`ctest` 3/3 passed).
+

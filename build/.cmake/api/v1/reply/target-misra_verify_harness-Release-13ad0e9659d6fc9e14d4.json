@@ -2,10 +2,10 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "Release/violation_store_test.exe"
+			"path" : "Release/misra_verify_harness.exe"
 		},
 		{
-			"path" : "Release/violation_store_test.pdb"
+			"path" : "Release/misra_verify_harness.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -14,6 +14,8 @@
 		"commands" : 
 		[
 			"add_executable",
+			"add_dependencies",
+			"target_compile_definitions",
 			"target_include_directories",
 			"include_directories"
 		],
@@ -29,17 +31,29 @@
 			{
 				"command" : 0,
 				"file" : 0,
-				"line" : 161,
+				"line" : 266,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 168,
+				"line" : 284,
 				"parent" : 0
 			},
 			{
 				"command" : 2,
+				"file" : 0,
+				"line" : 275,
+				"parent" : 0
+			},
+			{
+				"command" : 3,
+				"file" : 0,
+				"line" : 271,
+				"parent" : 0
+			},
+			{
+				"command" : 4,
 				"file" : 0,
 				"line" : 29,
 				"parent" : 0
@@ -55,29 +69,40 @@
 					"fragment" : "-O3 -DNDEBUG -std=gnu++17 -D_DLL -D_MT -Xclang --dependent-lib=msvcrt   -D_CRT_SECURE_NO_DEPRECATE -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE -D_CRT_NONSTDC_NO_WARNINGS -D_SCL_SECURE_NO_DEPRECATE -D_SCL_SECURE_NO_WARNINGS -DUNICODE -D_UNICODE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS"
 				}
 			],
-			"includes" : 
+			"defines" : 
 			[
 				{
-					"backtrace" : 2,
-					"path" : "C:/Users/HanLo/Projects/misra/src"
+					"backtrace" : 3,
+					"define" : "MISRA_CHECKER_EXE=\"C:/Users/HanLo/Projects/misra/build/Release/misra_checker.exe\""
 				},
 				{
 					"backtrace" : 3,
+					"define" : "MISRA_SOURCE_DIR=\"C:/Users/HanLo/Projects/misra\""
+				}
+			],
+			"includes" : 
+			[
+				{
+					"backtrace" : 4,
+					"path" : "C:/Users/HanLo/Projects/misra/src"
+				},
+				{
+					"backtrace" : 5,
 					"isSystem" : true,
 					"path" : "C:/Program Files/llvm-project/llvm/include"
 				},
 				{
-					"backtrace" : 3,
+					"backtrace" : 5,
 					"isSystem" : true,
 					"path" : "C:/Program Files/llvm-project/build/include"
 				},
 				{
-					"backtrace" : 3,
+					"backtrace" : 5,
 					"isSystem" : true,
 					"path" : "C:/Program Files/llvm-project/clang/include"
 				},
 				{
-					"backtrace" : 3,
+					"backtrace" : 5,
 					"isSystem" : true,
 					"path" : "C:/Program Files/llvm-project/build/tools/clang/include"
 				}
@@ -94,13 +119,18 @@
 			"sourceIndexes" : 
 			[
 				0,
-				1,
-				2,
-				3
+				1
 			]
 		}
 	],
-	"id" : "violation_store_test::@6890427a1f51a3e7e1df",
+	"dependencies" : 
+	[
+		{
+			"backtrace" : 2,
+			"id" : "misra_checker::@6890427a1f51a3e7e1df"
+		}
+	],
+	"id" : "misra_verify_harness::@6890427a1f51a3e7e1df",
 	"link" : 
 	{
 		"commandFragments" : 
@@ -124,8 +154,8 @@
 		],
 		"language" : "CXX"
 	},
-	"name" : "violation_store_test",
-	"nameOnDisk" : "violation_store_test.exe",
+	"name" : "misra_verify_harness",
+	"nameOnDisk" : "misra_verify_harness.exe",
 	"paths" : 
 	{
 		"build" : ".",
@@ -138,9 +168,7 @@
 			"sourceIndexes" : 
 			[
 				0,
-				1,
-				2,
-				3
+				1
 			]
 		}
 	],
@@ -149,25 +177,13 @@
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "tests/ViolationStorePrecedenceTest.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/ViolationStore.cpp",
+			"path" : "tests/MisraVerificationHarnessTest.cpp",
 			"sourceGroupIndex" : 0
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
 			"path" : "src/ProjectFileFilter.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/GlobalSymbolDatabase.cpp",
 			"sourceGroupIndex" : 0
 		}
 	],

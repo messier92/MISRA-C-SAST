@@ -2,10 +2,10 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "Release/misra_checker.exe"
+			"path" : "Release/analysis_helpers_test.exe"
 		},
 		{
-			"path" : "Release/misra_checker.pdb"
+			"path" : "Release/analysis_helpers_test.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -37,19 +37,19 @@
 			{
 				"command" : 0,
 				"file" : 0,
-				"line" : 101,
+				"line" : 218,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 121,
+				"line" : 231,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 140,
+				"line" : 249,
 				"parent" : 0
 			},
 			{
@@ -191,7 +191,7 @@
 			{
 				"command" : 5,
 				"file" : 0,
-				"line" : 104,
+				"line" : 226,
 				"parent" : 0
 			},
 			{
@@ -219,47 +219,7 @@
 				},
 				{
 					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule0"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule2"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule3"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule5"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule6"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule7"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule9"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule11"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule15"
-				},
-				{
-					"backtrace" : 28,
-					"path" : "C:/Users/HanLo/Projects/misra/src/rules/Rule18"
+					"path" : "C:/Users/HanLo/Projects/misra/src/analysis"
 				},
 				{
 					"backtrace" : 29,
@@ -297,51 +257,11 @@
 				1,
 				2,
 				3,
-				4,
-				5,
-				6,
-				7,
-				8,
-				9,
-				10,
-				11,
-				12,
-				13,
-				14,
-				15,
-				16,
-				17,
-				18,
-				19,
-				20,
-				21,
-				22,
-				23,
-				24,
-				25,
-				26,
-				27,
-				28,
-				29,
-				30,
-				31,
-				32,
-				33,
-				34,
-				35,
-				36,
-				37,
-				38,
-				39,
-				40,
-				41,
-				42,
-				43,
-				44
+				4
 			]
 		}
 	],
-	"id" : "misra_checker::@6890427a1f51a3e7e1df",
+	"id" : "analysis_helpers_test::@6890427a1f51a3e7e1df",
 	"link" : 
 	{
 		"commandFragments" : 
@@ -720,8 +640,8 @@
 		],
 		"language" : "CXX"
 	},
-	"name" : "misra_checker",
-	"nameOnDisk" : "misra_checker.exe",
+	"name" : "analysis_helpers_test",
+	"nameOnDisk" : "analysis_helpers_test.exe",
 	"paths" : 
 	{
 		"build" : ".",
@@ -737,47 +657,7 @@
 				1,
 				2,
 				3,
-				4,
-				5,
-				6,
-				7,
-				8,
-				9,
-				10,
-				11,
-				12,
-				13,
-				14,
-				15,
-				16,
-				17,
-				18,
-				19,
-				20,
-				21,
-				22,
-				23,
-				24,
-				25,
-				26,
-				27,
-				28,
-				29,
-				30,
-				31,
-				32,
-				33,
-				34,
-				35,
-				36,
-				37,
-				38,
-				39,
-				40,
-				41,
-				42,
-				43,
-				44
+				4
 			]
 		}
 	],
@@ -786,271 +666,31 @@
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "src/main.cpp",
+			"path" : "tests/AnalysisHelpersTest.cpp",
 			"sourceGroupIndex" : 0
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "src/Rule.cpp",
+			"path" : "src/analysis/CFGRunner.cpp",
 			"sourceGroupIndex" : 0
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "src/ViolationStore.cpp",
+			"path" : "src/analysis/AliasOverlap.cpp",
 			"sourceGroupIndex" : 0
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "src/ProjectFileFilter.cpp",
+			"path" : "src/analysis/LifetimeAnalysis.cpp",
 			"sourceGroupIndex" : 0
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "src/GlobalSymbolDatabase.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/MisraChecker.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule011.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule013.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule016.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule017.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule018.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule019.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule0/Rule0110.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule2/Rule2101.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule2/Rule2102.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule2/Rule2103.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule2/Rule2104.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule2/Rule2106.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule3/Rule311.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule3/Rule322.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule3/Rule323.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule3/Rule391.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule5/Rule504.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule5/Rule506.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule5/Rule508.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule5/Rule524.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule5/Rule531.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule6/Rule621.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule6/Rule645.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule6/Rule651.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule6/Rule665.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule7/Rule711.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule7/Rule731.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule9/Rule931.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule9/Rule933.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule9/Rule951.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule11/Rule1101.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule15/Rule1535.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule15/Rule1536.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule15/Rule1537.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule15/Rule1551.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule16/Rule1601.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule16/Rule1606.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule16/Rule1621.cpp",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "src/rules/Rule18/Rule1841.cpp",
+			"path" : "src/analysis/Cxx17AndStdlibHelpers.cpp",
 			"sourceGroupIndex" : 0
 		}
 	],

@@ -2,6 +2,7 @@
 #define MISRA_RULE_H
 
 #include "GlobalSymbolDatabase.h"
+#include "RuleMetadata.h"
 #include "SafeASTVisitor.h"
 #include "ViolationStore.h"
 
@@ -57,6 +58,11 @@ public:
     /// @param description e.g. "Implicit integral conversions shall not
     ///                    change the signedness of the underlying type."
     Rule(const std::string& ruleId, const std::string& description);
+    Rule(const std::string& ruleId,
+         const std::string& description,
+         MisraStandard standard,
+         RuleCategory category,
+         RuleScope scope = RuleScope::SingleTU);
     virtual ~Rule() = default;
 
     // Non-copyable, movable.
@@ -81,6 +87,23 @@ public:
 
     const std::string& getRuleId()      const { return ruleId_; }
     const std::string& getDescription() const { return description_; }
+    MisraStandard      getStandard()    const { return standard_; }
+    RuleCategory       getCategory()    const { return category_; }
+    RuleScope          getScope()       const { return scope_; }
+
+    /// Override rule identity and metadata when adapting a shared checker
+    /// implementation to its MISRA C++:2023 counterpart.
+    void configureIdentity(const std::string& ruleId,
+                           const std::string& description,
+                           MisraStandard standard,
+                           RuleCategory category,
+                           RuleScope scope = RuleScope::SingleTU) {
+        ruleId_      = ruleId;
+        description_ = description;
+        standard_    = standard;
+        category_    = category;
+        scope_       = scope;
+    }
 
     /// Resolve a Clang SourceLocation to a single canonical file path on disk,
     /// collapsing different `#include` relative path spellings to the same file.
@@ -124,8 +147,11 @@ protected:
     clang::ASTContext*    ctx_   = nullptr;
 
 private:
-    std::string ruleId_;
-    std::string description_;
+    std::string   ruleId_;
+    std::string   description_;
+    MisraStandard standard_ = MisraStandard::Cpp2008;
+    RuleCategory  category_ = RuleCategory::Required;
+    RuleScope     scope_    = RuleScope::SingleTU;
 };
 
 } // namespace misra

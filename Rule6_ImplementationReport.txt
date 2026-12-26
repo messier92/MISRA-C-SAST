@@ -91,3 +91,56 @@ ctest --test-dir build -C Release --output-on-failure
 
 - None. All four `Rule6` checkers (`6-2-1`, `6-4-5`, `6-5-1`, and `6-6-5`) are implemented, integrated, built, and verified against all `tests/Rule6`, `tests/Rule5`, `tests/Rule3`, `tests/Rule2`, and `tests/Rule0` suites. No new external dependencies were introduced.
 
+---
+
+## MISRA C++:2023 Chapter 6 Addendum (`6-8-2` Mandatory; `6-2-1`, `6-2-2`, `6-4-1`, `6-7-2` Required)
+
+### 1. MISRA C++:2023 Rules Implemented
+
+- **MISRA2023-6-8-2 (Mandatory) — A function must not return a reference or a pointer to a local variable with automatic storage duration ([`Rule2023_682`](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Mandatory/Rule6/Rule2023_682.cpp)):**
+  - Uses direct `functionDecl(isDefinition())` matching together with the shared [`LifetimeAnalysis`](file:///c:/Users/HanLo/Projects/misra/src/analysis/LifetimeAnalysis.cpp) helper.
+  - Detects returning pointers (`return &var;`), returning references (`return var;` / returning a by-value parameter by reference), returning lambdas that capture local variables by reference (`[&var]`) or capture the address of a local variable (`[p = &var]`), and throwing pointers to local automatic variables (`throw &error;`) without catching them inside the same function.
+  - Includes a lexer fallback on uncovered lines when Clang hits parse errors (such as invalid overloads differing only in return type in `tests/misra2023/Mandatory/Rule6/Rule682.cpp`).
+  - As a **Mandatory** rule, `MISRA2023-6-8-2` has top reporting precedence (rank `0`) and **cannot** be suppressed by inline `MISRA-DEVIATION` comments.
+
+- **MISRA2023-6-2-1 (Required) — The One Definition Rule shall not be violated (adapted from [`Rule322`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule3/Rule322.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule322>("MISRA2023-6-2-1")` to compare token streams of repeated type definitions across files and translation units.
+
+- **MISRA2023-6-2-2 (Required) — All declarations of a variable or function shall have the same type ([`Rule2023_622`](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule6/Rule2023_622.cpp)):**
+  - Records externally visible file-scope variable declarations (`VarDecl`) and `extern "C"` function declarations (`FunctionDecl`) into [`GlobalSymbolDatabase`](file:///c:/Users/HanLo/Projects/misra/src/GlobalSymbolDatabase.cpp) via `addExternalDecl2023(...)`.
+  - After all translation units finish, `GlobalSymbolDatabase::evalInconsistentTypes2023()` compares canonical types for each symbol across files and flags any mismatch (guarded by `store.isRuleRegistered("MISRA2023-6-2-2")`).
+
+- **MISRA2023-6-4-1 (Required) — A variable declared in an inner scope shall not hide a variable declared in an outer scope (adapted from [`Rule2102`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule2/Rule2102.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule2102>("MISRA2023-6-4-1")` to flag shadowed inner-scope variables.
+
+- **MISRA2023-6-7-2 (Required) — Global variables shall not be used ([`Rule2023_672`](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule6/Rule2023_672.cpp)):**
+  - Matches file-scope `VarDecl` nodes (skipping static class data members, templates, and dependent types) and flags mutable global/namespace-scope variables while permitting `const` and `constexpr` constants.
+
+### 2. Files Changed for MISRA C++:2023 Chapter 6
+
+| File | Purpose |
+| :--- | :--- |
+| [Rule2023_682.h](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Mandatory/Rule6/Rule2023_682.h) / [Rule2023_682.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Mandatory/Rule6/Rule2023_682.cpp) | Implemented Mandatory Rule `MISRA2023-6-8-2` (escaping local pointer/reference/lambda/throw). |
+| [LifetimeAnalysis.h](file:///c:/Users/HanLo/Projects/misra/src/analysis/LifetimeAnalysis.h) / [LifetimeAnalysis.cpp](file:///c:/Users/HanLo/Projects/misra/src/analysis/LifetimeAnalysis.cpp) | Shared lifetime escape analysis used by `Rule2023_682`. |
+| [Rule2023_622.h](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule6/Rule2023_622.h) / [Rule2023_622.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule6/Rule2023_622.cpp) | Implemented cross-TU Rule `MISRA2023-6-2-2` collector. |
+| [GlobalSymbolDatabase.h](file:///c:/Users/HanLo/Projects/misra/src/GlobalSymbolDatabase.h) / [GlobalSymbolDatabase.cpp](file:///c:/Users/HanLo/Projects/misra/src/GlobalSymbolDatabase.cpp) | Added `addExternalDecl2023()` and `evalInconsistentTypes2023()`. |
+| [Rule2023_672.h](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule6/Rule2023_672.h) / [Rule2023_672.cpp](file:///c:/Users/HanLo/Projects/misra/src/rules/misra2023/Required/Rule6/Rule2023_672.cpp) | Implemented Rule `MISRA2023-6-7-2` (no mutable global variables). |
+| [Rule682.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Mandatory/Rule6/Rule682.cpp) / [CrossTU_A.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/CrossTU/CrossTU_A.cpp) / [CrossTU_B.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/CrossTU/CrossTU_B.cpp) / [DeviationGovernance_2023.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Deviations/DeviationGovernance_2023.cpp) | Test fixtures for `6-8-2`, cross-TU `6-2-2`, and Mandatory deviation rejection. |
+
+### 3. Tests Executed & Results
+
+```powershell
+.\build\Release\misra_checker.exe tests\misra2023\Mandatory --standard=2023 --category=mandatory
+.\build\Release\misra_checker.exe tests\misra2023\Required --standard=2023 --category=required
+.\build\Release\misra_checker.exe tests\misra2023\Deviations --standard=2023
+ctest --test-dir build --output-on-failure
+```
+
+- **Result:** **PASS**
+  - `Rule682.cpp`: **6/6** `MISRA2023-6-8-2` violations (lines 16, 21, 26, 38, 43, 53); `Compliant_Mandatory2023.cpp`: **0** violations.
+  - `CrossTU_A.cpp` + `CrossTU_B.cpp`: **2/2** cross-TU `MISRA2023-6-2-2` detections (`sharedCalibrationLimit` and `computeFrameCrc` on `CrossTU_B.cpp` lines 5 and 7); `matchingVersion` unflagged.
+  - `Required2023_Noncompliant.cpp` (`6-4-1` line 29) and `ModernCxx17_Noncompliant.cpp` (`6-7-2` line 15): exact hits; compliant suites reported **0** violations.
+  - `DeviationGovernance_2023.cpp`: attempted deviation on `MISRA2023-6-8-2` (line 28) was rejected and stayed confirmed.
+  - `ctest`: **3/3** suites passed.
+
+

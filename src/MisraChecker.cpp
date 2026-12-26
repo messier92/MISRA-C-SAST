@@ -41,23 +41,39 @@ void MisraConsumer::HandleTranslationUnit(clang::ASTContext& ctx) {
     }
     ctx.setTraversalScope(projectDecls);
 
+    if (rules_.empty()) {
+        return;
+    }
+
+    // Register all enabled rules onto a single shared MatchFinder so each
+    // translation unit AST is traversed once instead of once per rule.
+    clang::ast_matchers::MatchFinder finder;
     for (auto& rule : rules_) {
         try {
-            clang::ast_matchers::MatchFinder finder;
             rule->setStore(store_);
             rule->setDatabase(db_);
             rule->setContext(&ctx);
             rule->registerMatchers(finder);
-            finder.matchAST(ctx);
         } catch (const std::exception& ex) {
             std::lock_guard<std::mutex> lock(gConsoleMutex);
-            std::cerr << "  [Rule Error] Exception in " << rule->getRuleId()
-                      << ": " << ex.what() << "\n";
+            std::cerr << "  [Rule Error] Registration exception in "
+                      << rule->getRuleId() << ": " << ex.what() << "\n";
         } catch (...) {
             std::lock_guard<std::mutex> lock(gConsoleMutex);
-            std::cerr << "  [Rule Error] Unknown exception in "
+            std::cerr << "  [Rule Error] Unknown registration exception in "
                       << rule->getRuleId() << "\n";
         }
+    }
+
+    try {
+        finder.matchAST(ctx);
+    } catch (const std::exception& ex) {
+        std::lock_guard<std::mutex> lock(gConsoleMutex);
+        std::cerr << "  [Rule Error] Exception during AST matching: "
+                  << ex.what() << "\n";
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(gConsoleMutex);
+        std::cerr << "  [Rule Error] Unknown exception during AST matching.\n";
     }
 }
 

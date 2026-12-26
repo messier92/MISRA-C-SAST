@@ -46,7 +46,26 @@ const clang::Stmt* ParentBuilder::getParent(const clang::Stmt* child) const {
 // ── Rule ───────────────────────────────────────────────────────
 
 Rule::Rule(const std::string& ruleId, const std::string& description)
-    : ruleId_(ruleId), description_(description) {}
+    : ruleId_(ruleId), description_(description) {
+    if (const RuleInfo* info = findRuleInfo(ruleId)) {
+        standard_ = info->standard;
+        category_ = info->category;
+        scope_    = info->scope;
+    } else if (isMisra2023RuleId(ruleId)) {
+        standard_ = MisraStandard::Cpp2023;
+    }
+}
+
+Rule::Rule(const std::string& ruleId,
+           const std::string& description,
+           MisraStandard standard,
+           RuleCategory category,
+           RuleScope scope)
+    : ruleId_(ruleId),
+      description_(description),
+      standard_(standard),
+      category_(category),
+      scope_(scope) {}
 
 std::string Rule::getCanonicalFilePath(clang::SourceLocation loc,
                                        const clang::SourceManager& sm) {
@@ -117,12 +136,24 @@ void Rule::report(clang::SourceLocation loc, const std::string& message) {
     std::string canonFile = getCanonicalFilePath(spellingLoc, sm);
     if (canonFile.empty()) return;
 
+    std::string finalMsg = message;
+    if (standard_ == MisraStandard::Cpp2023) {
+        // Replace any inherited 2008 `[MISRA-...]` tag with this rule's active 2023 ID.
+        size_t tagPos = finalMsg.rfind("[MISRA-");
+        if (tagPos != std::string::npos) {
+            size_t closePos = finalMsg.find(']', tagPos);
+            if (closePos != std::string::npos) {
+                finalMsg.replace(tagPos, closePos - tagPos + 1, "[" + ruleId_ + "]");
+            }
+        }
+    }
+
     Violation v;
     v.file       = std::move(canonFile);
     v.line       = presumed.getLine();
     v.col        = presumed.getColumn();
     v.ruleId     = ruleId_;
-    v.message    = message;
+    v.message    = std::move(finalMsg);
     v.sourceLine = getSourceLine(spellingLoc);
 
     store_->addViolation(v);
@@ -145,12 +176,24 @@ void Rule::reportExcluded(clang::SourceLocation loc,
     std::string canonFile = getCanonicalFilePath(spellingLoc, sm);
     if (canonFile.empty()) return;
 
+    std::string finalMsg = message;
+    if (standard_ == MisraStandard::Cpp2023) {
+        // Replace any inherited 2008 `[MISRA-...]` tag with this rule's active 2023 ID.
+        size_t tagPos = finalMsg.rfind("[MISRA-");
+        if (tagPos != std::string::npos) {
+            size_t closePos = finalMsg.find(']', tagPos);
+            if (closePos != std::string::npos) {
+                finalMsg.replace(tagPos, closePos - tagPos + 1, "[" + ruleId_ + "]");
+            }
+        }
+    }
+
     Violation v;
     v.file       = std::move(canonFile);
     v.line       = presumed.getLine();
     v.col        = presumed.getColumn();
     v.ruleId     = ruleId_;
-    v.message    = message;
+    v.message    = std::move(finalMsg);
     v.sourceLine = getSourceLine(spellingLoc);
 
     store_->addExcludedViolation(v, justification);

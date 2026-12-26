@@ -1,0 +1,60 @@
+## Implementation Report: `Rule12` Static Analysis Rules (MISRA C++:2023 Chapter 12)
+
+### 1. Rules Implemented (Implementation Summary)
+
+- **MISRA2023-12-3-1 (Required) — The `union` keyword shall not be used (adapted from [`Rule951`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule9/Rule951.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule951>("MISRA2023-12-3-1")` in [`RuleRegistry.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp) with MISRA C++:2023 metadata from [`RuleMetadata.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleMetadata.cpp).
+  - Matches `RecordDecl` AST nodes where `rd->isUnion()` is `true`, covering named and anonymous unions at global, namespace, class/struct, and function scope.
+  - Skips implicit compiler-synthesized declarations and implicit template instantiations, and deduplicates forward declarations against definitions so each union is reported once.
+  - Modern C++17 `std::variant` is accepted as the compliant type-safe alternative.
+
+---
+
+### 2. Files Changed
+
+| File | Purpose |
+| :--- | :--- |
+| [RuleMetadata.cpp](file:///c:/Users/HanLo/Projects/misra/src/RuleMetadata.cpp) / [RuleRegistry.cpp](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp) | Registered `MISRA2023-12-3-1` reusing the `Rule951` AST checker with MISRA C++:2023 identity. |
+| [ViolationStore.cpp](file:///c:/Users/HanLo/Projects/misra/src/ViolationStore.cpp) | Configured Chapter 12 precedence rank (`7`) for MISRA C++:2023 Required rules. |
+| [Required2023_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Noncompliant.cpp) / [Required2023_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Compliant.cpp) | Added noncompliant `union BadUnion` and compliant `std::variant<int32_t, float>` test cases. |
+
+---
+
+### 3. Integration & Build Verification
+
+- Instantiated by `RuleRegistry::createEnabledRules` when `--standard=2023` or `--standard=all` is active (with `--category=all` or `--category=required`).
+- Built cleanly via `cmake --build build` with 0 warnings and 0 errors.
+
+---
+
+### 4. Tests Executed
+
+```powershell
+cmake --build build
+ctest --test-dir build --output-on-failure
+.\build\Release\misra_checker.exe tests\misra2023\Required --standard=2023 --category=required
+```
+
+---
+
+### 5. Test Results
+
+- **Passed (100%):**
+  - [Required2023_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Noncompliant.cpp): **PASS** — **1/1** `MISRA2023-12-3-1` violation at line 70 (`union BadUnion`).
+  - [Required2023_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Compliant.cpp): **PASS** — **0** violations (`std::variant` is unflagged).
+  - `ctest` (`ViolationStorePrecedenceTest`, `MisraVerificationHarnessTest`): **PASS**.
+- **Failed:** 0
+- **Blocked:** 0
+
+---
+
+### 6. Known Limitations & Code Review Notes
+
+- Standard library headers (including internal union storage inside `std::variant`) are filtered out by `Rule::isProjectLocation`, so only project-written `union` declarations are reported.
+
+---
+
+### 7. Outstanding Issues & Dependencies
+
+- **Unresolved Issues:** None.
+- **New Dependencies:** None.

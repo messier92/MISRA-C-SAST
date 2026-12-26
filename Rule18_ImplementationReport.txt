@@ -116,3 +116,36 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run_misra_ci.ps1 -ScanDir 
 
 - **Unresolved Issues:** None. `Rule1841` (`MISRA-18-4-1`) is implemented, integrated, built, and verified across `tests/Rule18`, unit tests, and all existing rule suites (`Rule0` through `Rule16`).
 - **New Dependencies:** None. Only existing Clang (`clangAST`, `clangASTMatchers`, `clangLex`, `clangBasic`) and C++17 standard library facilities were used.
+
+---
+
+## MISRA C++:2023 Chapter 18 Addendum (`MISRA2023-18-3-2`, `MISRA2023-18-4-1`)
+
+*(Note: In MISRA C++:2023, Chapter 18 covers Exception Handling — previously Chapter 15 in MISRA C++:2008. Rule `18-4-1` in MISRA C++:2023 is about exception-unfriendly functions, whereas Rule `18-4-1` in MISRA C++:2008 is about dynamic heap allocation.)*
+
+### 1. MISRA C++:2023 Rules Implemented
+
+- **MISRA2023-18-3-2 (Required) — An exception of class type shall be caught by const reference or reference (adapted from [`Rule1535`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule15/Rule1535.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule1535>("MISRA2023-18-3-2")` in [`RuleRegistry.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp).
+  - Matches `CXXCatchStmt` handlers and flags class-type exceptions caught by value instead of by reference or `const` reference.
+
+- **MISRA2023-18-4-1 (Required) — Exception-unfriendly functions shall not exit with an exception (adapted from [`Rule1551`](file:///c:/Users/HanLo/Projects/misra/src/rules/Rule15/Rule1551.cpp)):**
+  - Registered via `makeAdapted2023Entry<Rule1551>("MISRA2023-18-4-1")` in [`RuleRegistry.cpp`](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp).
+  - Flags uncaught `CXXThrowExpr` statements inside class destructors (`CXXDestructorDecl`) while allowing exceptions that are caught locally inside a `try { ... } catch (...)` block within the destructor.
+
+### 2. Files Changed for MISRA C++:2023 Chapter 18
+
+| File | Purpose |
+| :--- | :--- |
+| [RuleMetadata.cpp](file:///c:/Users/HanLo/Projects/misra/src/RuleMetadata.cpp) / [RuleRegistry.cpp](file:///c:/Users/HanLo/Projects/misra/src/RuleRegistry.cpp) | Registered `MISRA2023-18-3-2` and `MISRA2023-18-4-1` with MISRA C++:2023 metadata and Chapter 18 precedence (rank `1`). |
+| [Required2023_Noncompliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Noncompliant.cpp) / [Required2023_Compliant.cpp](file:///c:/Users/HanLo/Projects/misra/tests/misra2023/Required/Required2023_Compliant.cpp) | Noncompliant and compliant test cases for `18-3-2` and `18-4-1`. |
+
+### 3. Tests Executed & Results
+
+```powershell
+.\build\Release\misra_checker.exe tests\misra2023\Required --standard=2023 --category=required
+ctest --test-dir build --output-on-failure
+```
+
+- **Result:** **PASS** — `Required2023_Noncompliant.cpp` flagged `MISRA2023-18-3-2` (line 80) and `MISRA2023-18-4-1` (line 92); `Required2023_Compliant.cpp` (catch by `const&`, destructor catching its own exception) reported **0** violations. Verified automatically by `MisraVerificationHarnessTest` (`ctest` 3/3 passed).
+

@@ -17,49 +17,9 @@
 #include "GlobalSymbolDatabase.h"
 #include "MisraChecker.h"
 #include "Rule.h"
+#include "RuleMetadata.h"
+#include "RuleRegistry.h"
 #include "ViolationStore.h"
-
-// ── Include concrete rules here ────────────────────────────────
-#include "rules/Rule0/Rule011.h"
-#include "rules/Rule0/Rule013.h"
-#include "rules/Rule0/Rule016.h"
-#include "rules/Rule0/Rule017.h"
-#include "rules/Rule0/Rule018.h"
-#include "rules/Rule0/Rule019.h"
-#include "rules/Rule0/Rule0110.h"
-#include "rules/Rule2/Rule2101.h"
-#include "rules/Rule2/Rule2102.h"
-#include "rules/Rule2/Rule2103.h"
-#include "rules/Rule2/Rule2104.h"
-#include "rules/Rule2/Rule2106.h"
-#include "rules/Rule3/Rule311.h"
-#include "rules/Rule3/Rule322.h"
-#include "rules/Rule3/Rule323.h"
-#include "rules/Rule3/Rule391.h"
-#include "rules/Rule5/Rule504.h"
-#include "rules/Rule5/Rule506.h"
-#include "rules/Rule5/Rule508.h"
-#include "rules/Rule5/Rule524.h"
-#include "rules/Rule5/Rule531.h"
-#include "rules/Rule6/Rule621.h"
-#include "rules/Rule6/Rule645.h"
-#include "rules/Rule6/Rule651.h"
-#include "rules/Rule6/Rule665.h"
-#include "rules/Rule7/Rule711.h"
-#include "rules/Rule7/Rule731.h"
-#include "rules/Rule9/Rule931.h"
-#include "rules/Rule9/Rule933.h"
-#include "rules/Rule9/Rule951.h"
-#include "rules/Rule11/Rule1101.h"
-#include "rules/Rule15/Rule1535.h"
-#include "rules/Rule15/Rule1536.h"
-#include "rules/Rule15/Rule1537.h"
-#include "rules/Rule15/Rule1551.h"
-#include "rules/Rule16/Rule1601.h"
-#include "rules/Rule16/Rule1606.h"
-#include "rules/Rule16/Rule1621.h"
-#include "rules/Rule18/Rule1841.h"
-// Add more: #include "rules/RuleXYZ.h"
 
 #include "clang/Tooling/ArgumentsAdjusters.h"
 #include "clang/Tooling/CommonOptionsParser.h"
@@ -129,6 +89,77 @@ static llvm::cl::opt<unsigned> TimeoutOpt(
     llvm::cl::desc("Per-file analysis timeout in seconds (default: 60)"),
     llvm::cl::value_desc("seconds"),
     llvm::cl::init(60),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<std::string> StandardOpt(
+    "standard",
+    llvm::cl::desc("MISRA standard to run: 2008, 2023, or all (default: 2008)"),
+    llvm::cl::value_desc("2008|2023|all"),
+    llvm::cl::init("2008"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<std::string> CategoryOpt(
+    "category",
+    llvm::cl::desc("MISRA rule category filter: all, mandatory, required, advisory (default: all)"),
+    llvm::cl::value_desc("category"),
+    llvm::cl::init("all"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::list<std::string> EnableRulesOpt(
+    "enable-rule",
+    llvm::cl::desc("Enable only specific rule ID(s) (repeatable or comma-separated)"),
+    llvm::cl::value_desc("rule-id"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::list<std::string> DisableRulesOpt(
+    "disable-rule",
+    llvm::cl::desc("Disable specific rule ID(s) (repeatable or comma-separated)"),
+    llvm::cl::value_desc("rule-id"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<bool> ListRulesOpt(
+    "list-rules",
+    llvm::cl::desc("List implemented rules matching --standard/--category and exit"),
+    llvm::cl::init(false),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::list<std::string> ExcludeOpt(
+    "exclude",
+    llvm::cl::desc("Exclude file, wildcard, or directory patterns (repeatable or comma/semicolon-separated)"),
+    llvm::cl::value_desc("pattern"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::list<std::string> IncludeDirsOpt(
+    "include-dir",
+    llvm::cl::desc("Additional header include directory passed as -I<dir> (repeatable)"),
+    llvm::cl::value_desc("dir"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<std::string> CxxStdOpt(
+    "cxx-std",
+    llvm::cl::desc("Default C++ language standard when no -std= flag is provided (default: c++17)"),
+    llvm::cl::value_desc("std"),
+    llvm::cl::init("c++17"),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<std::string> JsonOutputOpt(
+    "json",
+    llvm::cl::desc("Optional path to export a machine-readable JSON report"),
+    llvm::cl::value_desc("file"),
+    llvm::cl::init(""),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<std::string> SarifOutputOpt(
+    "sarif",
+    llvm::cl::desc("Optional path to export an OASIS SARIF 2.1.0 report"),
+    llvm::cl::value_desc("file"),
+    llvm::cl::init(""),
+    llvm::cl::cat(MisraCategory));
+
+static llvm::cl::opt<bool> IgnoreDeviationsOpt(
+    "ignore-deviations",
+    llvm::cl::desc("Ignore inline MISRA-DEVIATION comments and report all findings"),
+    llvm::cl::init(false),
     llvm::cl::cat(MisraCategory));
 
 // ── Crash-Proof Emergency Report State ─────────────────────────
@@ -336,47 +367,24 @@ static std::vector<std::string> discoverSources(const std::string& dir) {
     return files;
 }
 
-/// Register all enabled MISRA rules.  Add new rules here.
-static void createRules(std::vector<std::unique_ptr<misra::Rule>>& rules) {
-    rules.push_back(std::make_unique<misra::Rule011>());
-    rules.push_back(std::make_unique<misra::Rule013>());
-    rules.push_back(std::make_unique<misra::Rule016>());
-    rules.push_back(std::make_unique<misra::Rule017>());
-    rules.push_back(std::make_unique<misra::Rule018>());
-    rules.push_back(std::make_unique<misra::Rule019>());
-    rules.push_back(std::make_unique<misra::Rule0110>());
-    rules.push_back(std::make_unique<misra::Rule2101>());
-    rules.push_back(std::make_unique<misra::Rule2102>());
-    rules.push_back(std::make_unique<misra::Rule2103>());
-    rules.push_back(std::make_unique<misra::Rule2104>());
-    rules.push_back(std::make_unique<misra::Rule2106>());
-    rules.push_back(std::make_unique<misra::Rule311>());
-    rules.push_back(std::make_unique<misra::Rule322>());
-    rules.push_back(std::make_unique<misra::Rule323>());
-    rules.push_back(std::make_unique<misra::Rule391>());
-    rules.push_back(std::make_unique<misra::Rule504>());
-    rules.push_back(std::make_unique<misra::Rule506>());
-    rules.push_back(std::make_unique<misra::Rule508>());
-    rules.push_back(std::make_unique<misra::Rule524>());
-    rules.push_back(std::make_unique<misra::Rule531>());
-    rules.push_back(std::make_unique<misra::Rule621>());
-    rules.push_back(std::make_unique<misra::Rule645>());
-    rules.push_back(std::make_unique<misra::Rule651>());
-    rules.push_back(std::make_unique<misra::Rule665>());
-    rules.push_back(std::make_unique<misra::Rule711>());
-    rules.push_back(std::make_unique<misra::Rule731>());
-    rules.push_back(std::make_unique<misra::Rule931>());
-    rules.push_back(std::make_unique<misra::Rule933>());
-    rules.push_back(std::make_unique<misra::Rule951>());
-    rules.push_back(std::make_unique<misra::Rule1101>());
-    rules.push_back(std::make_unique<misra::Rule1535>());
-    rules.push_back(std::make_unique<misra::Rule1536>());
-    rules.push_back(std::make_unique<misra::Rule1537>());
-    rules.push_back(std::make_unique<misra::Rule1551>());
-    rules.push_back(std::make_unique<misra::Rule1601>());
-    rules.push_back(std::make_unique<misra::Rule1606>());
-    rules.push_back(std::make_unique<misra::Rule1621>());
-    rules.push_back(std::make_unique<misra::Rule1841>());
+/// Split comma/semicolon-separated rule IDs and canonicalize each entry.
+static void parseRuleIdList(const llvm::cl::list<std::string>& rawList,
+                            std::set<std::string>& outSet) {
+    for (const std::string& item : rawList) {
+        size_t start = 0;
+        while (start <= item.size()) {
+            size_t sep = item.find_first_of(",;", start);
+            std::string part = (sep == std::string::npos)
+                ? item.substr(start)
+                : item.substr(start, sep - start);
+            part = trimEnvToken(part);
+            if (!part.empty()) {
+                outSet.insert(misra::canonicalizeRuleId(part));
+            }
+            if (sep == std::string::npos) break;
+            start = sep + 1;
+        }
+    }
 }
 
 struct FileAnalysisResult {
@@ -390,12 +398,15 @@ struct FileAnalysisResult {
 static FileAnalysisResult analyzeSingleFileIsolated(
     clang::tooling::CompilationDatabase& compilations,
     const std::string& file,
+    const misra::RuleFilterOptions& ruleFilter,
+    const std::string& defaultCxxStd,
+    const std::vector<std::string>& includeDirs,
     misra::ViolationStore* store,
     misra::GlobalSymbolDatabase* db) {
     FileAnalysisResult res;
     try {
-        std::vector<std::unique_ptr<misra::Rule>> localRules;
-        createRules(localRules);
+        std::vector<std::unique_ptr<misra::Rule>> localRules =
+            misra::RuleRegistry::createEnabledRules(ruleFilter);
 
         std::unique_ptr<clang::tooling::ClangTool> tool;
         {
@@ -405,19 +416,58 @@ static FileAnalysisResult analyzeSingleFileIsolated(
         }
 
         tool->appendArgumentsAdjuster(
-            clang::tooling::getInsertArgumentAdjuster(
-                {"-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH",
-                 "-DQ_OBJECT=",
-                 "-DQ_GADGET=",
-                 "-DQ_INVOKABLE=",
-                 "-Dsignals=public",
-                 "-DQ_SIGNALS=public",
-                 "-Dslots=",
-                 "-DQ_SLOTS=",
-                 "-fno-access-control",
-                 "-ffreestanding",
-                 "-w"},
-                clang::tooling::ArgumentInsertPosition::BEGIN));
+            [defaultCxxStd, includeDirs](
+                const clang::tooling::CommandLineArguments& args,
+                llvm::StringRef /*filename*/) {
+                clang::tooling::CommandLineArguments adjusted;
+                adjusted.reserve(args.size() + includeDirs.size() + 16);
+
+                bool hasStdFlag = false;
+                for (const auto& a : args) {
+                    if (a.rfind("-std=", 0) == 0 || a.rfind("/std:", 0) == 0) {
+                        hasStdFlag = true;
+                        break;
+                    }
+                }
+
+                // Preserve argv[0] (compiler executable) at position 0.
+                if (!args.empty()) {
+                    adjusted.push_back(args.front());
+                }
+
+                // Inject default C++ standard if none was explicitly provided.
+                if (!hasStdFlag && !defaultCxxStd.empty()) {
+                    adjusted.push_back("-std=" + defaultCxxStd);
+                }
+
+                adjusted.push_back("-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH");
+                adjusted.push_back("-DQ_OBJECT=");
+                adjusted.push_back("-DQ_GADGET=");
+                adjusted.push_back("-DQ_INVOKABLE=");
+                adjusted.push_back("-Dsignals=public");
+                adjusted.push_back("-DQ_SIGNALS=public");
+                adjusted.push_back("-Dslots=");
+                adjusted.push_back("-DQ_SLOTS=");
+                adjusted.push_back("-fno-access-control");
+                adjusted.push_back("-ffreestanding");
+                adjusted.push_back("-w");
+
+                for (size_t i = 1; i < args.size(); ++i) {
+                    adjusted.push_back(args[i]);
+                }
+
+                for (const auto& incDir : includeDirs) {
+                    if (!incDir.empty()) {
+                        std::string flag = "-I" + incDir;
+                        if (std::find(adjusted.begin(), adjusted.end(), flag) ==
+                            adjusted.end()) {
+                            adjusted.push_back(std::move(flag));
+                        }
+                    }
+                }
+
+                return adjusted;
+            });
 
         misra::MisraActionFactory factory(localRules, store, db);
 
@@ -454,59 +504,141 @@ static FileAnalysisResult analyzeSingleFileIsolated(
 
 int main(int argc, const char** argv) {
     // ── Parse CLI ──────────────────────────────────────────────
+    // When running directly from misra_checker.exe without `-p <build-dir>` or
+    // `-- <compiler-flags>`, append a trailing `--` so CommonOptionsParser
+    // cleanly initializes an empty FixedCompilationDatabase without printing
+    // auto-detection errors (default -std=c++17 and -I<root> are injected below).
+    std::vector<const char*> effectiveArgv(argv, argv + argc);
+    bool hasDashDash = false;
+    bool hasCompDbFlag = false;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--") {
+            hasDashDash = true;
+            break;
+        }
+        if (arg == "-p" || arg.rfind("-p=", 0) == 0 ||
+            arg == "--p" || arg.rfind("--p=", 0) == 0 ||
+            arg == "-help" || arg == "--help" || arg == "-h" ||
+            arg == "-version" || arg == "--version") {
+            hasCompDbFlag = true;
+        }
+    }
+    if (!hasDashDash && !hasCompDbFlag) {
+        effectiveArgv.push_back("--");
+    }
+    int effectiveArgc = static_cast<int>(effectiveArgv.size());
+
     auto optParser = clang::tooling::CommonOptionsParser::create(
-        argc, argv, MisraCategory);
+        effectiveArgc, effectiveArgv.data(), MisraCategory, llvm::cl::ZeroOrMore);
     if (!optParser) {
         llvm::errs() << "Error: " << llvm::toString(optParser.takeError()) << "\n";
         return 1;
     }
 
-    std::vector<std::string> sources = optParser->getSourcePathList();
-    std::string inferredRoot;
+    // ── Build rule filter options ──────────────────────────────
+    misra::RuleFilterOptions ruleFilter;
+    if (!misra::RuleRegistry::parseStandardFilter(StandardOpt.getValue(), ruleFilter.standard)) {
+        std::cerr << "Error: Invalid --standard value '" << StandardOpt.getValue()
+                  << "'. Expected: 2008, 2023, or all.\n";
+        return 1;
+    }
+    if (!misra::RuleRegistry::parseCategoryFilter(CategoryOpt.getValue(), ruleFilter.category)) {
+        std::cerr << "Error: Invalid --category value '" << CategoryOpt.getValue()
+                  << "'. Expected: all, mandatory, required, or advisory.\n";
+        return 1;
+    }
+    parseRuleIdList(EnableRulesOpt, ruleFilter.enableRules);
+    parseRuleIdList(DisableRulesOpt, ruleFilter.disableRules);
 
-    // If a single argument is a directory, expand it.
+    // Handle --list-rules without requiring any source paths.
+    if (ListRulesOpt.getValue()) {
+        std::vector<misra::RuleInfo> infos =
+            misra::RuleRegistry::getImplementedRuleInfos(ruleFilter);
+        std::cout << "Implemented rules matching filter (" << infos.size() << "):\n";
+        for (const auto& info : infos) {
+            std::cout << "  [" << info.ruleId << "] ("
+                      << misra::standardToString(info.standard) << " / "
+                      << misra::categoryToString(info.category) << ") "
+                      << info.title << "\n";
+        }
+        return 0;
+    }
+
+    std::vector<std::string> sources = optParser->getSourcePathList();
+    if (sources.empty()) {
+        std::cerr << "Error: No source files or directories specified.\n"
+                  << "Usage: misra_checker.exe [options] <file-or-dir>... [-- <compiler-flags>...]\n"
+                  << "Run with --help or --list-rules for available options.\n";
+        return 1;
+    }
+
+    std::string inferredRoot;
+    std::vector<std::string> expandedSources;
+
+    // Expand any directory arguments recursively while keeping explicit file paths.
     if (sources.size() == 1 && fs::is_directory(sources[0])) {
         std::string dir = sources[0];
         inferredRoot = misra::ProjectFileFilter::canonicalisePath(dir);
-        sources = discoverSources(dir);
-        if (sources.empty()) {
+        expandedSources = discoverSources(dir);
+        if (expandedSources.empty()) {
             std::cerr << "No C/C++ sources found under " << dir << "\n";
             return 1;
         }
-    } else if (!sources.empty()) {
-        fs::path common = fs::path(
-            misra::ProjectFileFilter::canonicalisePath(sources[0])).parent_path();
-        for (size_t i = 1; i < sources.size(); ++i) {
-            fs::path p = fs::path(
-                misra::ProjectFileFilter::canonicalisePath(sources[i])).parent_path();
-            fs::path nextCommon;
-            auto itA = common.begin();
-            auto itB = p.begin();
-            while (itA != common.end() && itB != p.end() &&
-                   misra::ProjectFileFilter::normalisePath(itA->string()) ==
-                       misra::ProjectFileFilter::normalisePath(itB->string())) {
-                nextCommon /= *itA;
-                ++itA;
-                ++itB;
-            }
-            if (!nextCommon.empty()) {
-                common = nextCommon;
+    } else {
+        for (const auto& s : sources) {
+            if (fs::is_directory(s)) {
+                auto dirFiles = discoverSources(s);
+                expandedSources.insert(expandedSources.end(), dirFiles.begin(), dirFiles.end());
+            } else {
+                expandedSources.push_back(s);
             }
         }
-        inferredRoot = common.string();
+        if (!expandedSources.empty()) {
+            fs::path common = fs::path(
+                misra::ProjectFileFilter::canonicalisePath(expandedSources[0])).parent_path();
+            for (size_t i = 1; i < expandedSources.size(); ++i) {
+                fs::path p = fs::path(
+                    misra::ProjectFileFilter::canonicalisePath(expandedSources[i])).parent_path();
+                fs::path nextCommon;
+                auto itA = common.begin();
+                auto itB = p.begin();
+                while (itA != common.end() && itB != p.end() &&
+                       misra::ProjectFileFilter::normalisePath(itA->string()) ==
+                           misra::ProjectFileFilter::normalisePath(itB->string())) {
+                    nextCommon /= *itA;
+                    ++itA;
+                    ++itB;
+                }
+                if (!nextCommon.empty()) {
+                    common = nextCommon;
+                }
+            }
+            inferredRoot = common.string();
+        }
     }
 
-    // Canonicalize, deduplicate, and skip excluded extensions (.cxx, .hpp).
+    std::string root = !ProjectRoot.empty()
+        ? misra::ProjectFileFilter::canonicalisePath(ProjectRoot.getValue())
+        : (!inferredRoot.empty() ? inferredRoot : fs::current_path().string());
+
+    // Build user exclusion filter (applied both to source discovery and header AST filtering).
+    std::vector<std::string> excludePatterns(ExcludeOpt.begin(), ExcludeOpt.end());
+    misra::ProjectFileFilter discoveryFilter(root);
+    discoveryFilter.addExcludePatterns(excludePatterns);
+
+    // Canonicalize, deduplicate, and skip excluded extensions (.cxx, .hpp) & --exclude patterns.
     {
         std::vector<std::string> uniqueSources;
         std::set<std::string> seenNorm;
-        for (const auto& s : sources) {
+        for (const auto& s : expandedSources) {
             std::string canon = misra::ProjectFileFilter::canonicalisePath(s);
             if (canon.empty() ||
-                misra::ProjectFileFilter::isExcludedExtension(canon)) {
+                misra::ProjectFileFilter::isExcludedExtension(canon) ||
+                discoveryFilter.isExcludedByUserPattern(canon)) {
                 continue;
             }
-            std::string norm  = misra::ProjectFileFilter::normalisePath(canon);
+            std::string norm = misra::ProjectFileFilter::normalisePath(canon);
             if (seenNorm.insert(norm).second) {
                 uniqueSources.push_back(std::move(canon));
             }
@@ -519,16 +651,27 @@ int main(int argc, const char** argv) {
         return 0;
     }
 
+    std::string bannerStd = "MISRA C++:2008";
+    if (ruleFilter.standard == misra::StandardFilter::Cpp2023) {
+        bannerStd = "MISRA C++:2023";
+    } else if (ruleFilter.standard == misra::StandardFilter::All) {
+        bannerStd = "MISRA C++:2008 / C++:2023";
+    }
+
     std::cout << "================================================================\n";
-    std::cout << "  misra_checker — MISRA C++:2008 Static Analysis Tool\n";
+    std::cout << "  misra_checker — " << bannerStd << " Static Analysis Tool\n";
     std::cout << "  " << sources.size() << " source file(s) to analyze\n";
+    if (!excludePatterns.empty()) {
+        std::cout << "  Exclude patterns: ";
+        for (size_t i = 0; i < excludePatterns.size(); ++i) {
+            if (i > 0) std::cout << ", ";
+            std::cout << excludePatterns[i];
+        }
+        std::cout << "\n";
+    }
     std::cout << "================================================================\n\n";
 
     // ── Create shared state ────────────────────────────────────
-    std::string root = !ProjectRoot.empty()
-        ? ProjectRoot.getValue()
-        : (!inferredRoot.empty() ? inferredRoot : fs::current_path().string());
-
     std::string outputPath = OutputFile.getValue();
     if (OutputFile.getNumOccurrences() == 0) {
         std::string envOutputFolder = resolveMisraOutputFolder(argc > 0 ? argv[0] : nullptr);
@@ -546,12 +689,29 @@ int main(int argc, const char** argv) {
     misra::ViolationStore       store(root);
     misra::GlobalSymbolDatabase db;
 
+    store.addExcludePatterns(excludePatterns);
     store.setScannedFiles(sources);
     store.setReportTag(makeTimestamp());
+    store.setHonorDeviations(!IgnoreDeviationsOpt.getValue());
+    if (ruleFilter.standard == misra::StandardFilter::Cpp2023) {
+        store.setDefaultStandard(misra::MisraStandard::Cpp2023);
+    }
+
+    // Build automatic include directories (project root + any --include-dir flags).
+    std::vector<std::string> includeDirs;
+    if (!root.empty() && fs::is_directory(root)) {
+        includeDirs.push_back(root);
+    }
+    for (const std::string& inc : IncludeDirsOpt) {
+        std::string trimmed = trimEnvToken(inc);
+        if (!trimmed.empty()) {
+            includeDirs.push_back(misra::ProjectFileFilter::canonicalisePath(trimmed));
+        }
+    }
 
     // ── Create and register rules ──────────────────────────────
-    std::vector<std::unique_ptr<misra::Rule>> templateRules;
-    createRules(templateRules);
+    std::vector<std::unique_ptr<misra::Rule>> templateRules =
+        misra::RuleRegistry::createEnabledRules(ruleFilter);
 
     for (const auto& rule : templateRules) {
         store.registerRule(rule->getRuleId());
@@ -609,11 +769,14 @@ int main(int argc, const char** argv) {
 
             std::thread fileThread([&compilations = optParser->getCompilations(),
                                     file,
+                                    ruleFilter,
+                                    defaultCxxStd = CxxStdOpt.getValue(),
+                                    includeDirs,
                                     &store,
                                     &db,
                                     promisePtr]() {
                 FileAnalysisResult r = analyzeSingleFileIsolated(
-                    compilations, file, &store, &db);
+                    compilations, file, ruleFilter, defaultCxxStd, includeDirs, &store, &db);
                 try {
                     promisePtr->set_value(std::move(r));
                 } catch (...) {
@@ -682,6 +845,27 @@ int main(int argc, const char** argv) {
     // ── Finalize and output ────────────────────────────────────
     std::cout << "\n";
     size_t total = store.finalize(outputPath);
+
+    if (!JsonOutputOpt.empty()) {
+        std::string jsonPath = misra::ProjectFileFilter::canonicalisePath(JsonOutputOpt.getValue());
+        if (jsonPath.empty()) jsonPath = JsonOutputOpt.getValue();
+        if (store.writeJsonReport(jsonPath)) {
+            std::cout << "JSON report written to: " << jsonPath << "\n";
+        } else {
+            std::cerr << "Warning: could not write JSON report to " << jsonPath << "\n";
+        }
+    }
+
+    if (!SarifOutputOpt.empty()) {
+        std::string sarifPath = misra::ProjectFileFilter::canonicalisePath(SarifOutputOpt.getValue());
+        if (sarifPath.empty()) sarifPath = SarifOutputOpt.getValue();
+        if (store.writeSarifReport(sarifPath)) {
+            std::cout << "SARIF report written to: " << sarifPath << "\n";
+        } else {
+            std::cerr << "Warning: could not write SARIF report to " << sarifPath << "\n";
+        }
+    }
+
     gEmergencyStore = nullptr;
 
     int exitCode = (total > 0) ? 1 : 0;

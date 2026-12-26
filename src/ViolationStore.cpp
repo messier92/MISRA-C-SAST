@@ -815,11 +815,130 @@ void ViolationStore::setReportTag(const std::string& tag) {
     reportTag_ = tag;
 }
 
-// ── False-positive evaluation ──────────────────────────────────
+// ── Deviation governance & false-positive evaluation ───────────
+
+bool ViolationStore::isDeviationAllowed(const std::string& ruleId) {
+    if (const RuleInfo* info = findRuleInfo(ruleId)) {
+        if (info->category == RuleCategory::Mandatory) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ViolationStore::findInlineDeviation(const std::string& file,
+                                         uint32_t line,
+                                         const std::string& ruleId,
+                                         std::string* outRationale) {
+    if (file.empty() || line == 0 || ruleId.empty()) return false;
+    if (!isDeviationAllowed(ruleId)) return false;
+
+    const auto& lines = getFileLinesCached(file);
+    if (lines.empty()) return false;
+
+    std::string targetCanon = canonicalizeRuleId(ruleId);
+
+    auto extractDeviationFromLine = [&](const std::string& srcLine,
+                                        std::string* rationaleOut) -> bool {
+        // Locate comment portion (`//` or `/*`).
+        size_t commentPos = srcLine.find("//");
+        bool isBlock = false;
+        size_t blockPos = srcLine.find("/*");
+        if (blockPos != std::string::npos &&
+            (commentPos == std::string::npos || blockPos < commentPos)) {
+            commentPos = blockPos;
+            isBlock = true;
+        }
+        if (commentPos == std::string::npos) return false;
+
+        std::string comment = srcLine.substr(commentPos + 2);
+        if (isBlock) {
+            size_t endBlock = comment.find("*/");
+            if (endBlock != std::string::npos) {
+                comment = comment.substr(0, endBlock);
+            }
+        }
+
+        // Case-insensitive search for "MISRA-DEVIATION".
+        std::string upper = comment;
+        std::transform(upper.begin(), upper.end(), upper.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        const std::string tag = "MISRA-DEVIATION";
+        size_t tagPos = upper.find(tag);
+        if (tagPos == std::string::npos) return false;
+
+        size_t pos = tagPos + tag.size();
+        while (pos < comment.size() && std::isspace(static_cast<unsigned char>(comment[pos]))) {
+            ++pos;
+        }
+        if (pos >= comment.size() || comment[pos] != '[') return false;
+        size_t closeBracket = comment.find(']', pos + 1);
+        if (closeBracket == std::string::npos) return false;
+
+        std::string rawRule = comment.substr(pos + 1, closeBracket - (pos + 1));
+        size_t rFirst = rawRule.find_first_not_of(" \t");
+        if (rFirst == std::string::npos) return false;
+        size_t rLast = rawRule.find_last_not_of(" \t");
+        rawRule = rawRule.substr(rFirst, rLast - rFirst + 1);
+
+        // Normalize rule ID in brackets; also accept short forms like "8-2-5" when ruleId is MISRA2023-8-2-5.
+        std::string parsedCanon = canonicalizeRuleId(rawRule);
+        bool matches = (parsedCanon == targetCanon);
+        if (!matches && isMisra2023RuleId(targetCanon)) {
+            std::string shortTail = targetCanon.size() > 10 ? targetCanon.substr(10) : "";
+            std::string dotted = rawRule;
+            std::replace(dotted.begin(), dotted.end(), '.', '-');
+            if (!shortTail.empty() && dotted == shortTail) {
+                matches = true;
+            }
+        }
+        if (!matches) return false;
+
+        // Require a ':' followed by a non-empty rationale.
+        size_t colonPos = comment.find(':', closeBracket + 1);
+        if (colonPos == std::string::npos) return false;
+
+        std::string rationale = comment.substr(colonPos + 1);
+        size_t f = rationale.find_first_not_of(" \t\r\n");
+        if (f == std::string::npos) return false;
+        size_t l = rationale.find_last_not_of(" \t\r\n");
+        rationale = rationale.substr(f, l - f + 1);
+        if (rationale.empty()) return false;
+
+        if (rationaleOut) {
+            *rationaleOut = rationale;
+        }
+        return true;
+    };
+
+    // Check the offending line first, then the immediately preceding line.
+    if (line >= 1 && line <= lines.size()) {
+        if (extractDeviationFromLine(lines[line - 1], outRationale)) {
+            return true;
+        }
+    }
+    if (line >= 2 && (line - 1) <= lines.size()) {
+        if (extractDeviationFromLine(lines[line - 2], outRationale)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool ViolationStore::isFalsePositiveViolation(
     const Violation& v,
     std::string* outJustification) const {
+    // 0. Documented inline MISRA deviation (Required / Advisory only; Mandatory cannot be deviated).
+    if (honorDeviations_) {
+        std::string rationale;
+        if (findInlineDeviation(v.file, v.line, v.ruleId, &rationale)) {
+            if (outJustification) {
+                *outJustification =
+                    "Documented deviation (" + v.ruleId + "): " + rationale;
+            }
+            return true;
+        }
+    }
     std::string srcLine = v.sourceLine;
     if (srcLine.empty()) {
         const auto& fileLines = getFileLinesCached(v.file);
@@ -945,7 +1064,37 @@ void ViolationStore::evaluateExclusionsAndPrecedence(
 // ── Precedence resolution ──────────────────────────────────────
 
 int ViolationStore::getRulePrecedenceRank(const std::string& ruleId) {
-    // Precedence order from highest (1) to lowest (11):
+    // MISRA C++:2023 rules: Mandatory (0) always outranks Required (1..10) and Advisory (12).
+    if (isMisra2023RuleId(ruleId)) {
+        if (const RuleInfo* info = findRuleInfo(ruleId)) {
+            if (info->category == RuleCategory::Mandatory) {
+                return 0;
+            }
+            if (info->category == RuleCategory::Advisory) {
+                return 12;
+            }
+            // Required 2023 rules ranked by chapter group (skipping "MISRA2023-"):
+            std::string canon = canonicalizeRuleId(ruleId);
+            int chapter = extractRuleGroup(canon.size() > 10 ? canon.substr(10) : canon);
+            switch (chapter) {
+                case 18: return 1;  // Exceptions
+                case 28: return 2;  // Standard library utilities (std::move / moved-from)
+                case 21: return 2;  // C standard library safety (atoi / system)
+                case 8:  return 3;  // Expressions / casts / lambdas
+                case 7:  return 4;  // Numeric & bool conversions / nullptr
+                case 6:  return 5;  // ODR / cross-TU / global vars / scope hiding
+                case 19: return 6;  // Preprocessor
+                case 13: return 7;  // Derived classes (virtual / override / final)
+                case 12: return 7;  // Classes / unions
+                case 9:  return 8;  // Statements / switch / [[noreturn]]
+                case 0:  return 10; // Unreachable / unused
+                default: return 9;
+            }
+        }
+        return 12;
+    }
+
+    // MISRA C++:2008 precedence order from highest (1) to lowest (11):
     //  1. Rule 15
     //  2. Rule 18
     //  3. Rule 5
@@ -1035,68 +1184,22 @@ void ViolationStore::applyPrecedence() {
     evaluateExclusionsAndPrecedence(violations_, excludedViolations_);
 }
 
+bool ViolationStore::isRuleRegistered(const std::string& ruleId) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return registeredRules_.count(ruleId) > 0;
+}
+
 // ── Report generation ──────────────────────────────────────────
 
 std::string ViolationStore::getRuleDefinition(const std::string& ruleId) {
-    // Canonical compile-time/static lookup table sourced from misra_definitions.txt.
-    static const std::unordered_map<std::string, std::string> kRuleDefinitions = {
-        {"MISRA-0-1-1",  "Unreachable Code"},
-        {"MISRA-0-1-3",  "Unused Variables"},
-        {"MISRA-0-1-6",  "Unused Assignments"},
-        {"MISRA-0-1-7",  "Ignored Return Values"},
-        {"MISRA-0-1-8",  "Side-Effect-Free Functions"},
-        {"MISRA-0-1-9",  "Dead Operations"},
-        {"MISRA-0-1-10", "Unused Defined Functions"},
-        {"MISRA-2-10-1", "Typographically Unambiguous Identifiers"},
-        {"MISRA-2-10-2", "Identifier Hiding Across Nested Scopes"},
-        {"MISRA-2-10-3", "Unique `typedef` Identifiers"},
-        {"MISRA-2-10-4", "Unique Class, Union, or Enum Identifiers"},
-        {"MISRA-2-10-6", "Type vs. Object/Function Identifier in the Same Scope"},
-        {"MISRA-3-1-1",  "Header File Inclusion Without ODR Violations"},
-        {"MISRA-3-2-2",  "One Definition Rule Token-Diff Detection"},
-        {"MISRA-3-2-3",  "Single-File Declaration of External Objects"},
-        {"MISRA-3-9-1",  "Token-for-Token Identical Types Across Declarations"},
-        {"MISRA-5-0-4",  "Implicit Integral Conversions Changing Signedness"},
-        {"MISRA-5-0-6",  "Implicit Conversions Reducing Underlying Type Size"},
-        {"MISRA-5-0-8",  "Explicit Conversions Widening a `cvalue` Expression"},
-        {"MISRA-5-2-4",  "C-Style and Functional Notation Casts"},
-        {"MISRA-5-3-1",  "Boolean Operands for `!`, `&&`, and `||`"},
-        {"MISRA-6-2-1",  "Assignment Operators in Sub-Expressions"},
-        {"MISRA-6-4-5",  "Unconditional `throw` or `break` Terminating Switch Clauses"},
-        {"MISRA-6-5-1",  "Single Non-Floating Loop Counter in `for` Loops"},
-        {"MISRA-6-6-5",  "Single Point of Exit at the End of a Function"},
-        {"MISRA-7-1-1",  "Variables Not Modified Shall Be `const` Qualified"},
-        {"MISRA-7-3-1",  "Global Namespace Declarations"},
-        {"MISRA-9-3-1",  "`const` Member Functions Returning Non-`const` Pointers or References to Class Data"},
-        {"MISRA-9-3-3",  "Member Functions That Can Be Made `static` or `const`"},
-        {"MISRA-9-5-1",  "Unions Shall Not Be Used"},
-        {"MISRA-11-0-1", "Member Data in Non-POD Class Types Shall Be Private"},
-        {"MISRA-15-3-5", "Class Type Exceptions Shall Be Caught by Reference"},
-        {"MISRA-15-3-6", "Exception Handlers Ordered from Most-Derived to Base Class"},
-        {"MISRA-15-3-7", "Ellipsis (`catch-all`) Handler Shall Occur Last"},
-        {"MISRA-15-5-1", "Class Destructors Shall Not Exit with an Exception"},
-        {"MISRA-16-0-1", "`#include` Directives Preceded Only by Preprocessor Directives or Comments"},
-        {"MISRA-16-0-6", "Parenthesization of Function-Like Macro Parameters"},
-        {"MISRA-16-2-1", "`#define` and `#ifndef` Directives Used Only for Include Guards"},
-        {"MISRA-18-4-1", "Dynamic Heap Memory Allocation Shall Not Be Used"}
-    };
-
-    std::string lookupKey = ruleId;
-    if (lookupKey.rfind("MISRA ", 0) == 0) {
-        lookupKey = "MISRA-" + lookupKey.substr(6);
-    }
-    auto it = kRuleDefinitions.find(lookupKey);
-    if (it != kRuleDefinitions.end()) {
-        return it->second;
+    if (const RuleInfo* info = findRuleInfo(ruleId)) {
+        return info->title;
     }
     return ruleId;
 }
 
 std::string ViolationStore::normalizeRuleId(const std::string& ruleId) {
-    if (ruleId.rfind("MISRA-", 0) == 0) {
-        return "MISRA " + ruleId.substr(6);
-    }
-    return ruleId;
+    return normalizeRuleIdForDisplay(ruleId);
 }
 
 namespace {
@@ -1127,11 +1230,11 @@ std::string stripEmbeddedRuleTags(const std::string& text, const std::string& ru
         eraseAllSubstr("[" + ViolationStore::normalizeRuleId(ruleId) + "]");
     }
 
-    // Also strip any generic `[MISRA-...]` or `[MISRA ...]` tag.
+    // Also strip any generic `[MISRA-...]` or `[MISRA ...]` or `[MISRA2023-...]` tag.
     size_t pos = 0;
     while ((pos = out.find("[MISRA", pos)) != std::string::npos) {
         size_t closePos = out.find(']', pos + 6);
-        if (closePos != std::string::npos && closePos - pos <= 24) {
+        if (closePos != std::string::npos && closePos - pos <= 36) {
             out.erase(pos, closePos - pos + 1);
         } else {
             pos += 6;
@@ -1189,9 +1292,54 @@ void ViolationStore::printReportFor(
     std::ostream& os,
     const std::vector<Violation>& violations,
     const std::vector<ExcludedViolation>& excluded) const {
+    // Partition registered/observed rules by standard (2008 vs. 2023) so
+    // reports display the right standard heading and summary blocks while
+    // keeping MISRA 2008-only output byte-for-byte identical.
+    std::map<std::string, size_t> counts2008;
+    std::map<std::string, size_t> counts2023;
+    size_t total2008 = 0;
+    size_t total2023 = 0;
+    size_t mandatory2023 = 0;
+    size_t required2023 = 0;
+
+    for (const auto& ruleId : registeredRules_) {
+        if (isMisra2023RuleId(ruleId)) {
+            counts2023[ruleId] = 0;
+        } else {
+            counts2008[ruleId] = 0;
+        }
+    }
+    for (const auto& v : violations) {
+        if (isMisra2023RuleId(v.ruleId)) {
+            counts2023[v.ruleId]++;
+            total2023++;
+            if (const RuleInfo* info = findRuleInfo(v.ruleId)) {
+                if (info->category == RuleCategory::Mandatory) {
+                    mandatory2023++;
+                } else if (info->category == RuleCategory::Required) {
+                    required2023++;
+                }
+            }
+        } else {
+            counts2008[v.ruleId]++;
+            total2008++;
+        }
+    }
+
+    const bool has2008 = !counts2008.empty();
+    const bool has2023 = !counts2023.empty();
+    const bool show2008 = has2008 || (!has2023 && defaultStandard_ == MisraStandard::Cpp2008);
+    const bool show2023 = has2023 || (!has2008 && defaultStandard_ == MisraStandard::Cpp2023);
+
     // Header.
     os << "================================================================\n";
-    os << "  MISRA C++:2008 Static Analysis Report\n";
+    if (show2023 && show2008) {
+        os << "  MISRA C++:2008 / C++:2023 Static Analysis Report\n";
+    } else if (show2023) {
+        os << "  MISRA C++:2023 Static Analysis Report\n";
+    } else {
+        os << "  MISRA C++:2008 Static Analysis Report\n";
+    }
     if (!reportTag_.empty()) {
         os << "  Tag: " << reportTag_ << "\n";
     }
@@ -1216,21 +1364,28 @@ void ViolationStore::printReportFor(
     }
 
     // Per-rule summary (placed after Failed / Timed-out files and before Confirmed Findings).
-    // Count confirmed violations per rule (including registered rules with 0 hits).
-    std::map<std::string, size_t> counts;
-    for (const auto& ruleId : registeredRules_) {
-        counts[ruleId] = 0;
+    if (show2008) {
+        os << "[" << total2008 << "] MISRA C++ 2008 (MISRA2008)\n";
+        for (const auto& [ruleId, count] : counts2008) {
+            os << "[" << count << "] " << getRuleDefinition(ruleId)
+               << " (" << normalizeRuleId(ruleId) << ")\n";
+        }
+        os << "\n";
     }
-    for (const auto& v : violations) {
-        counts[v.ruleId]++;
+    if (show2023) {
+        os << "[" << total2023 << "] MISRA C++ 2023 (MISRA2023)"
+           << " [Mandatory: " << mandatory2023
+           << ", Required: " << required2023 << "]\n";
+        for (const auto& [ruleId, count] : counts2023) {
+            os << "[" << count << "] " << getRuleDefinition(ruleId)
+               << " (" << normalizeRuleId(ruleId) << ")";
+            if (const RuleInfo* info = findRuleInfo(ruleId)) {
+                os << " [" << categoryToString(info->category) << "]";
+            }
+            os << "\n";
+        }
+        os << "\n";
     }
-
-    os << "[" << violations.size() << "] MISRA C++ 2008 (MISRA2008)\n";
-    for (const auto& [ruleId, count] : counts) {
-        os << "[" << count << "] " << getRuleDefinition(ruleId)
-           << " (" << normalizeRuleId(ruleId) << ")\n";
-    }
-    os << "\n";
 
     // Section 1: Confirmed Findings (grouped by normalized file path).
     if (violations.empty()) {
@@ -1349,6 +1504,290 @@ std::string ViolationStore::escapeHtml(const std::string& text) {
         }
     }
     return escaped;
+}
+
+std::string ViolationStore::escapeJson(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + text.size() / 8);
+    for (unsigned char c : text) {
+        switch (c) {
+            case '"':  out.append("\\\""); break;
+            case '\\': out.append("\\\\"); break;
+            case '\b': out.append("\\b");  break;
+            case '\f': out.append("\\f");  break;
+            case '\n': out.append("\\n");  break;
+            case '\r': out.append("\\r");  break;
+            case '\t': out.append("\\t");  break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+                    out.append(buf);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+namespace {
+
+std::string pathToFileUri(const std::string& rawPath) {
+    std::string p = rawPath;
+    std::replace(p.begin(), p.end(), '\\', '/');
+    std::string encoded;
+    encoded.reserve(p.size() + 16);
+    if (!p.empty() && p[0] == '/') {
+        encoded = "file://";
+    } else {
+        encoded = "file:///";
+    }
+    for (unsigned char c : p) {
+        if (c == ' ') {
+            encoded.append("%20");
+        } else if (c == '#') {
+            encoded.append("%23");
+        } else if (c == '%') {
+            encoded.append("%25");
+        } else {
+            encoded.push_back(static_cast<char>(c));
+        }
+    }
+    return encoded;
+}
+
+std::string sarifLevelForRule(const std::string& ruleId) {
+    if (const RuleInfo* info = findRuleInfo(ruleId)) {
+        switch (info->category) {
+            case RuleCategory::Mandatory: return "error";
+            case RuleCategory::Required:  return "warning";
+            case RuleCategory::Advisory:  return "note";
+        }
+    }
+    return "warning";
+}
+
+} // namespace
+
+std::string ViolationStore::renderJsonReport() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<Violation> violations = violations_;
+    std::vector<ExcludedViolation> excluded = excludedViolations_;
+    evaluateExclusionsAndPrecedence(violations, excluded);
+
+    std::map<std::string, size_t> countsByRule;
+    for (const auto& r : registeredRules_) {
+        countsByRule[r] = 0;
+    }
+    for (const auto& v : violations) {
+        countsByRule[v.ruleId]++;
+    }
+
+    std::ostringstream os;
+    os << "{\n";
+    os << "  \"tool\": \"misra_checker\",\n";
+    os << "  \"tag\": \"" << escapeJson(reportTag_) << "\",\n";
+    os << "  \"projectRoot\": \"" << escapeJson(rawProjectRoot_) << "\",\n";
+    os << "  \"summary\": {\n";
+    os << "    \"totalViolations\": " << violations.size() << ",\n";
+    os << "    \"totalExcluded\": " << excluded.size() << ",\n";
+    os << "    \"scannedFileCount\": " << scannedFiles_.size() << ",\n";
+    os << "    \"failedFileCount\": " << failedFiles_.size() << ",\n";
+    os << "    \"byRule\": {\n";
+    size_t rIdx = 0;
+    for (const auto& [ruleId, count] : countsByRule) {
+        os << "      \"" << escapeJson(ruleId) << "\": " << count
+           << (++rIdx < countsByRule.size() ? "," : "") << "\n";
+    }
+    os << "    }\n";
+    os << "  },\n";
+
+    os << "  \"scannedFiles\": [";
+    for (size_t i = 0; i < scannedFiles_.size(); ++i) {
+        if (i > 0) os << ", ";
+        os << "\n    \"" << escapeJson(scannedFiles_[i]) << "\"";
+    }
+    if (!scannedFiles_.empty()) os << "\n  ";
+    os << "],\n";
+
+    os << "  \"failedFiles\": [";
+    for (size_t i = 0; i < failedFiles_.size(); ++i) {
+        if (i > 0) os << ",";
+        os << "\n    {\"file\": \"" << escapeJson(failedFiles_[i].first)
+           << "\", \"reason\": \"" << escapeJson(failedFiles_[i].second) << "\"}";
+    }
+    if (!failedFiles_.empty()) os << "\n  ";
+    os << "],\n";
+
+    os << "  \"violations\": [";
+    for (size_t i = 0; i < violations.size(); ++i) {
+        const auto& v = violations[i];
+        const RuleInfo* info = findRuleInfo(v.ruleId);
+        std::string stdStr = info ? standardToString(info->standard)
+                                  : (isMisra2023RuleId(v.ruleId) ? "MISRA C++:2023" : "MISRA C++:2008");
+        std::string catStr = info ? categoryToString(info->category) : "Required";
+        std::string cleanMsg = stripEmbeddedRuleTags(v.message, v.ruleId);
+
+        if (i > 0) os << ",";
+        os << "\n    {\n";
+        os << "      \"file\": \"" << escapeJson(v.file) << "\",\n";
+        os << "      \"line\": " << v.line << ",\n";
+        os << "      \"col\": " << v.col << ",\n";
+        os << "      \"ruleId\": \"" << escapeJson(v.ruleId) << "\",\n";
+        os << "      \"standard\": \"" << escapeJson(stdStr) << "\",\n";
+        os << "      \"category\": \"" << escapeJson(catStr) << "\",\n";
+        os << "      \"message\": \"" << escapeJson(cleanMsg) << "\"\n";
+        os << "    }";
+    }
+    if (!violations.empty()) os << "\n  ";
+    os << "],\n";
+
+    os << "  \"excluded\": [";
+    for (size_t i = 0; i < excluded.size(); ++i) {
+        const auto& ex = excluded[i];
+        const auto& v = ex.violation;
+        const RuleInfo* info = findRuleInfo(v.ruleId);
+        std::string stdStr = info ? standardToString(info->standard)
+                                  : (isMisra2023RuleId(v.ruleId) ? "MISRA C++:2023" : "MISRA C++:2008");
+        std::string catStr = info ? categoryToString(info->category) : "Required";
+        std::string cleanMsg = stripEmbeddedRuleTags(v.message, v.ruleId);
+        std::string cleanJust = cleanJustificationText(ex.justification, v.ruleId);
+
+        if (i > 0) os << ",";
+        os << "\n    {\n";
+        os << "      \"file\": \"" << escapeJson(v.file) << "\",\n";
+        os << "      \"line\": " << v.line << ",\n";
+        os << "      \"col\": " << v.col << ",\n";
+        os << "      \"ruleId\": \"" << escapeJson(v.ruleId) << "\",\n";
+        os << "      \"standard\": \"" << escapeJson(stdStr) << "\",\n";
+        os << "      \"category\": \"" << escapeJson(catStr) << "\",\n";
+        os << "      \"message\": \"" << escapeJson(cleanMsg) << "\",\n";
+        os << "      \"justification\": \"" << escapeJson(cleanJust) << "\"\n";
+        os << "    }";
+    }
+    if (!excluded.empty()) os << "\n  ";
+    os << "]\n";
+    os << "}\n";
+    return os.str();
+}
+
+std::string ViolationStore::renderSarifReport() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<Violation> violations = violations_;
+    std::vector<ExcludedViolation> excluded = excludedViolations_;
+    evaluateExclusionsAndPrecedence(violations, excluded);
+
+    // Collect all rules referenced by registration, confirmed violations, or excluded findings.
+    std::set<std::string> allRuleIds = registeredRules_;
+    for (const auto& v : violations) allRuleIds.insert(v.ruleId);
+    for (const auto& ex : excluded) allRuleIds.insert(ex.violation.ruleId);
+
+    std::ostringstream os;
+    os << "{\n";
+    os << "  \"$schema\": \"https://json.schemastore.org/sarif-2.1.0.json\",\n";
+    os << "  \"version\": \"2.1.0\",\n";
+    os << "  \"runs\": [\n";
+    os << "    {\n";
+    os << "      \"tool\": {\n";
+    os << "        \"driver\": {\n";
+    os << "          \"name\": \"misra_checker\",\n";
+    os << "          \"informationUri\": \"https://www.misra.org.uk/\",\n";
+    os << "          \"rules\": [";
+
+    size_t ruleIdx = 0;
+    for (const auto& ruleId : allRuleIds) {
+        const RuleInfo* info = findRuleInfo(ruleId);
+        std::string title = info ? info->title : ruleId;
+        std::string desc = info ? info->description : title;
+        std::string stdStr = info ? standardToString(info->standard)
+                                  : (isMisra2023RuleId(ruleId) ? "MISRA C++:2023" : "MISRA C++:2008");
+        std::string catStr = info ? categoryToString(info->category) : "Required";
+        std::string level = sarifLevelForRule(ruleId);
+
+        if (ruleIdx++ > 0) os << ",";
+        os << "\n            {\n";
+        os << "              \"id\": \"" << escapeJson(ruleId) << "\",\n";
+        os << "              \"name\": \"" << escapeJson(normalizeRuleId(ruleId)) << "\",\n";
+        os << "              \"shortDescription\": { \"text\": \"" << escapeJson(title) << "\" },\n";
+        os << "              \"fullDescription\": { \"text\": \"" << escapeJson(desc) << "\" },\n";
+        os << "              \"defaultConfiguration\": { \"level\": \"" << level << "\" },\n";
+        os << "              \"properties\": {\n";
+        os << "                \"standard\": \"" << escapeJson(stdStr) << "\",\n";
+        os << "                \"category\": \"" << escapeJson(catStr) << "\"\n";
+        os << "              }\n";
+        os << "            }";
+    }
+    if (!allRuleIds.empty()) os << "\n          ";
+    os << "]\n";
+    os << "        }\n";
+    os << "      },\n";
+
+    os << "      \"results\": [";
+    size_t resCount = 0;
+
+    auto emitSarifResult = [&](const Violation& v, const std::string* suppressionJust) {
+        if (resCount++ > 0) os << ",";
+        std::string cleanMsg = stripEmbeddedRuleTags(v.message, v.ruleId);
+        uint32_t startLine = v.line > 0 ? v.line : 1;
+        uint32_t startCol  = v.col > 0 ? v.col : 1;
+        os << "\n        {\n";
+        os << "          \"ruleId\": \"" << escapeJson(v.ruleId) << "\",\n";
+        os << "          \"level\": \"" << sarifLevelForRule(v.ruleId) << "\",\n";
+        os << "          \"message\": { \"text\": \"" << escapeJson(cleanMsg) << "\" },\n";
+        os << "          \"locations\": [\n";
+        os << "            {\n";
+        os << "              \"physicalLocation\": {\n";
+        os << "                \"artifactLocation\": { \"uri\": \""
+           << escapeJson(pathToFileUri(v.file)) << "\" },\n";
+        os << "                \"region\": { \"startLine\": " << startLine
+           << ", \"startColumn\": " << startCol << " }\n";
+        os << "              }\n";
+        os << "            }\n";
+        os << "          ]";
+        if (suppressionJust != nullptr) {
+            std::string cleanJust = cleanJustificationText(*suppressionJust, v.ruleId);
+            os << ",\n          \"suppressions\": [\n";
+            os << "            {\n";
+            os << "              \"kind\": \"inSource\",\n";
+            os << "              \"status\": \"accepted\",\n";
+            os << "              \"justification\": \"" << escapeJson(cleanJust) << "\"\n";
+            os << "            }\n";
+            os << "          ]\n";
+        } else {
+            os << "\n";
+        }
+        os << "        }";
+    };
+
+    for (const auto& v : violations) {
+        emitSarifResult(v, nullptr);
+    }
+    for (const auto& ex : excluded) {
+        emitSarifResult(ex.violation, &ex.justification);
+    }
+
+    if (resCount > 0) os << "\n      ";
+    os << "]\n";
+    os << "    }\n";
+    os << "  ]\n";
+    os << "}\n";
+    return os.str();
+}
+
+bool ViolationStore::writeJsonReport(const std::string& outputPath) const {
+    if (outputPath.empty()) return false;
+    std::string fullPath = ProjectFileFilter::canonicalisePath(outputPath);
+    if (fullPath.empty()) fullPath = outputPath;
+    return writeFileAtomically(fullPath, renderJsonReport());
+}
+
+bool ViolationStore::writeSarifReport(const std::string& outputPath) const {
+    if (outputPath.empty()) return false;
+    std::string fullPath = ProjectFileFilter::canonicalisePath(outputPath);
+    if (fullPath.empty()) fullPath = outputPath;
+    return writeFileAtomically(fullPath, renderSarifReport());
 }
 
 std::string ViolationStore::resolveDirectoryName(

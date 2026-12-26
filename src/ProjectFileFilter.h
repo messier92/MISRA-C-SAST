@@ -2,6 +2,7 @@
 #define MISRA_PROJECT_FILE_FILTER_H
 
 #include <string>
+#include <vector>
 
 namespace misra {
 
@@ -15,8 +16,23 @@ public:
     explicit ProjectFileFilter(const std::string& root = "");
 
     /// Returns true if the given file path is under the project root
-    /// and does not belong to an external toolchain, SDK, Qt, or third-party directory.
+    /// and does not belong to an external toolchain, SDK, Qt, third-party
+    /// directory, or user-specified exclusion pattern.
     bool isProjectFile(const std::string& filePath) const;
+
+    /// Add one or more user exclusion patterns (comma/semicolon-separated).
+    /// Supports exact filenames ("test.h"), wildcards ("*.h", "test_*.cpp",
+    /// "*/mock/*"), and directory/subpath segments ("\src\test\exclude").
+    void addExcludePattern(const std::string& pattern);
+    void addExcludePatterns(const std::vector<std::string>& patterns);
+
+    /// Returns true if `filePath` matches any configured user exclusion pattern.
+    bool isExcludedByUserPattern(const std::string& filePath) const;
+
+    /// Returns all normalized user exclusion patterns.
+    const std::vector<std::string>& getExcludePatterns() const {
+        return excludePatterns_;
+    }
 
     /// Returns true if the path has an excluded file extension (`.cxx` or `.hpp`).
     static bool isExcludedExtension(const std::string& path);
@@ -38,7 +54,8 @@ public:
     const std::string& getRoot() const { return root_; }
 
 private:
-    std::string root_;
+    std::string              root_;
+    std::vector<std::string> excludePatterns_;
 };
 
 } // namespace misra

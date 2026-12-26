@@ -6,8 +6,170 @@
 
 namespace misra {
 
+namespace {
+
+std::string trimAscii(const std::string& s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+std::string toLowerCopy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+/// Simple wildcard matcher supporting `*` (0 or more chars) and `?` (1 char).
+/// Safe under `_HAS_EXCEPTIONS=0` (no std::regex).
+bool wildcardMatch(const std::string& text, const std::string& pattern) {
+    size_t ti = 0, pi = 0;
+    size_t starIdx = std::string::npos;
+    size_t matchIdx = 0;
+
+    while (ti < text.size()) {
+        if (pi < pattern.size() && (pattern[pi] == '?' || pattern[pi] == text[ti])) {
+            ++ti;
+            ++pi;
+        } else if (pi < pattern.size() && pattern[pi] == '*') {
+            starIdx = pi;
+            matchIdx = ti;
+            ++pi;
+        } else if (starIdx != std::string::npos) {
+            pi = starIdx + 1;
+            ++matchIdx;
+            ti = matchIdx;
+        } else {
+            return false;
+        }
+    }
+    while (pi < pattern.size() && pattern[pi] == '*') {
+        ++pi;
+    }
+    return pi == pattern.size();
+}
+
+} // namespace
+
 ProjectFileFilter::ProjectFileFilter(const std::string& root)
     : root_(root.empty() ? "" : normalisePath(root)) {}
+
+void ProjectFileFilter::addExcludePattern(const std::string& pattern) {
+    if (pattern.empty()) return;
+    size_t start = 0;
+    while (start <= pattern.size()) {
+        size_t sep = pattern.find_first_of(",;", start);
+        std::string part = (sep == std::string::npos)
+            ? pattern.substr(start)
+            : pattern.substr(start, sep - start);
+        part = trimAscii(part);
+        if (!part.empty()) {
+            std::replace(part.begin(), part.end(), '\\', '/');
+#ifdef _WIN32
+            part = toLowerCopy(std::move(part));
+#endif
+            if (std::find(excludePatterns_.begin(), excludePatterns_.end(), part) ==
+                excludePatterns_.end()) {
+                excludePatterns_.push_back(std::move(part));
+            }
+        }
+        if (sep == std::string::npos) break;
+        start = sep + 1;
+    }
+}
+
+void ProjectFileFilter::addExcludePatterns(const std::vector<std::string>& patterns) {
+    for (const auto& p : patterns) {
+        addExcludePattern(p);
+    }
+}
+
+bool ProjectFileFilter::isExcludedByUserPattern(const std::string& filePath) const {
+    if (excludePatterns_.empty() || filePath.empty()) return false;
+
+    std::string fullNorm = normalisePath(filePath);
+    if (fullNorm.empty()) return false;
+
+    size_t lastSlash = fullNorm.find_last_of('/');
+    std::string fileName = (lastSlash == std::string::npos)
+        ? fullNorm
+        : fullNorm.substr(lastSlash + 1);
+
+    std::string relNoLead = fullNorm;
+    if (!root_.empty() &&
+        fullNorm.size() > root_.size() &&
+        fullNorm.compare(0, root_.size(), root_) == 0 &&
+        fullNorm[root_.size()] == '/') {
+        relNoLead = fullNorm.substr(root_.size() + 1);
+    }
+    std::string relWithLead = "/" + relNoLead;
+    std::string fullPadded  = "/" + fullNorm + "/";
+    std::string relPadded   = relWithLead + "/";
+
+    for (const std::string& pat : excludePatterns_) {
+        bool hasWildcard = (pat.find('*') != std::string::npos) ||
+                           (pat.find('?') != std::string::npos);
+        bool hasSlash    = (pat.find('/') != std::string::npos);
+
+        if (hasWildcard) {
+            if (hasSlash) {
+                if (wildcardMatch(relWithLead, pat) ||
+                    wildcardMatch(relNoLead, pat) ||
+                    wildcardMatch(fullNorm, pat) ||
+                    wildcardMatch(relWithLead, "*" + pat + "*")) {
+                    return true;
+                }
+            } else {
+                if (wildcardMatch(fileName, pat)) {
+                    return true;
+                }
+            }
+        } else if (!hasSlash) {
+            // Exact filename or single path segment (e.g. "test.h" or "mock").
+            if (fileName == pat) {
+                return true;
+            }
+            std::string seg = "/" + pat + "/";
+            if (relPadded.find(seg) != std::string::npos ||
+                fullPadded.find(seg) != std::string::npos) {
+                return true;
+            }
+        } else {
+            // Directory, relative path, or full path prefix/segment.
+            std::string cleanPat = pat;
+            while (!cleanPat.empty() && cleanPat.front() == '/') cleanPat.erase(cleanPat.begin());
+            while (!cleanPat.empty() && cleanPat.back() == '/') cleanPat.pop_back();
+            if (cleanPat.empty()) continue;
+
+            // Check rooted full path match (e.g. "c:/repo/src/exclude").
+            if (pat.size() >= 2 && pat[1] == ':') {
+                std::string patFull = normalisePath(pat);
+                if (fullNorm == patFull ||
+                    (fullNorm.size() > patFull.size() &&
+                     fullNorm.compare(0, patFull.size(), patFull) == 0 &&
+                     fullNorm[patFull.size()] == '/')) {
+                    return true;
+                }
+            }
+
+            if (relNoLead == cleanPat ||
+                (relNoLead.size() > cleanPat.size() &&
+                 relNoLead.compare(0, cleanPat.size(), cleanPat) == 0 &&
+                 relNoLead[cleanPat.size()] == '/')) {
+                return true;
+            }
+
+            std::string seg = "/" + cleanPat + "/";
+            if (relPadded.find(seg) != std::string::npos ||
+                fullPadded.find(seg) != std::string::npos) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
 
 std::string ProjectFileFilter::canonicalisePath(const std::string& path) {
     if (path.empty()) return "";
@@ -198,6 +360,9 @@ bool ProjectFileFilter::isExcludedExternalOrThirdPartyPath(const std::string& pa
 bool ProjectFileFilter::isProjectFile(const std::string& filePath) const {
     if (filePath.empty()) return false;
     if (isExcludedExternalOrThirdPartyPath(filePath)) {
+        return false;
+    }
+    if (isExcludedByUserPattern(filePath)) {
         return false;
     }
     if (root_.empty()) {

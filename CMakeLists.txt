@@ -51,10 +51,17 @@ llvm_map_components_to_libnames(LLVM_LIBS
 set(MISRA_SOURCES
     src/main.cpp
     src/Rule.cpp
+    src/RuleMetadata.cpp
+    src/RuleRegistry.cpp
     src/ViolationStore.cpp
     src/ProjectFileFilter.cpp
     src/GlobalSymbolDatabase.cpp
     src/MisraChecker.cpp
+    # Shared Analysis Helpers
+    src/analysis/CFGRunner.cpp
+    src/analysis/AliasOverlap.cpp
+    src/analysis/LifetimeAnalysis.cpp
+    src/analysis/Cxx17AndStdlibHelpers.cpp
     # Rules
     src/rules/Rule0/Rule011.cpp
     src/rules/Rule0/Rule013.cpp
@@ -95,6 +102,26 @@ set(MISRA_SOURCES
     src/rules/Rule16/Rule1606.cpp
     src/rules/Rule16/Rule1621.cpp
     src/rules/Rule18/Rule1841.cpp
+    # MISRA C++:2023 Mandatory Rules
+    src/rules/misra2023/Mandatory/Rule6/Rule2023_682.cpp
+    src/rules/misra2023/Mandatory/Rule8/Rule2023_8181.cpp
+    src/rules/misra2023/Mandatory/Rule11/Rule2023_1162.cpp
+    src/rules/misra2023/Mandatory/Rule25/Rule2023_2552.cpp
+    src/rules/misra2023/Mandatory/Rule25/Rule2023_2553.cpp
+    # MISRA C++:2023 Required Rules
+    src/rules/misra2023/Required/Rule6/Rule2023_622.cpp
+    src/rules/misra2023/Required/Rule6/Rule2023_672.cpp
+    src/rules/misra2023/Required/Rule7/Rule2023_706.cpp
+    src/rules/misra2023/Required/Rule7/Rule2023_7111.cpp
+    src/rules/misra2023/Required/Rule8/Rule2023_811.cpp
+    src/rules/misra2023/Required/Rule8/Rule2023_823.cpp
+    src/rules/misra2023/Required/Rule8/Rule2023_825.cpp
+    src/rules/misra2023/Required/Rule9/Rule2023_964.cpp
+    src/rules/misra2023/Required/Rule13/Rule2023_1331.cpp
+    src/rules/misra2023/Required/Rule21/Rule2023_2121.cpp
+    src/rules/misra2023/Required/Rule21/Rule2023_2123.cpp
+    src/rules/misra2023/Required/Rule28/Rule2023_2861.cpp
+    src/rules/misra2023/Required/Rule28/Rule2023_2863.cpp
     # Add more rule .cpp files here.
 )
 
@@ -103,6 +130,7 @@ add_executable(misra_checker ${MISRA_SOURCES})
 # ── Include our own headers ─────────────────────────────────────
 target_include_directories(misra_checker PRIVATE
     ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/analysis
     ${CMAKE_SOURCE_DIR}/src/rules
     ${CMAKE_SOURCE_DIR}/src/rules/Rule0
     ${CMAKE_SOURCE_DIR}/src/rules/Rule2
@@ -114,6 +142,17 @@ target_include_directories(misra_checker PRIVATE
     ${CMAKE_SOURCE_DIR}/src/rules/Rule11
     ${CMAKE_SOURCE_DIR}/src/rules/Rule15
     ${CMAKE_SOURCE_DIR}/src/rules/Rule18
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Mandatory/Rule6
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Mandatory/Rule8
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Mandatory/Rule11
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Mandatory/Rule25
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule6
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule7
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule8
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule9
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule13
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule21
+    ${CMAKE_SOURCE_DIR}/src/rules/misra2023/Required/Rule28
 )
 
 # ── Link libraries ──────────────────────────────────────────────
@@ -160,6 +199,7 @@ enable_testing()
 
 add_executable(violation_store_test
     tests/ViolationStorePrecedenceTest.cpp
+    src/RuleMetadata.cpp
     src/ViolationStore.cpp
     src/ProjectFileFilter.cpp
     src/GlobalSymbolDatabase.cpp
@@ -174,3 +214,72 @@ set_target_properties(violation_store_test PROPERTIES
 )
 
 add_test(NAME ViolationStorePrecedenceTest COMMAND violation_store_test)
+
+add_executable(analysis_helpers_test
+    tests/AnalysisHelpersTest.cpp
+    src/analysis/CFGRunner.cpp
+    src/analysis/AliasOverlap.cpp
+    src/analysis/LifetimeAnalysis.cpp
+    src/analysis/Cxx17AndStdlibHelpers.cpp
+)
+
+target_include_directories(analysis_helpers_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/src/analysis
+)
+
+target_link_libraries(analysis_helpers_test PRIVATE
+    clangTooling
+    clangASTMatchers
+    clangFrontend
+    clangSerialization
+    clangDriver
+    clangParse
+    clangSema
+    clangAnalysis
+    clangEdit
+    clangAST
+    clangLex
+    clangBasic
+    clangRewrite
+    ${LLVM_LIBS}
+)
+
+if(WIN32)
+    target_link_libraries(analysis_helpers_test PRIVATE
+        version.lib
+        advapi32.lib
+        shell32.lib
+        ole32.lib
+    )
+    if(MSVC)
+        target_link_options(analysis_helpers_test PRIVATE "/STACK:33554432")
+    endif()
+endif()
+
+set_target_properties(analysis_helpers_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Release"
+)
+
+add_test(NAME AnalysisHelpersTest COMMAND analysis_helpers_test)
+
+add_executable(misra_verify_harness
+    tests/MisraVerificationHarnessTest.cpp
+    src/ProjectFileFilter.cpp
+)
+
+target_include_directories(misra_verify_harness PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+target_compile_definitions(misra_verify_harness PRIVATE
+    MISRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    MISRA_CHECKER_EXE="${CMAKE_BINARY_DIR}/Release/misra_checker.exe"
+)
+
+set_target_properties(misra_verify_harness PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Release"
+)
+
+add_dependencies(misra_verify_harness misra_checker)
+add_test(NAME MisraVerificationHarnessTest COMMAND misra_verify_harness)

@@ -1,4 +1,5 @@
 #include "Rule645.h"
+#include "analysis/Cxx17AndStdlibHelpers.h"
 
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -35,29 +36,38 @@ const Stmt* unwrapLabelsAndImplicit(const Stmt* s) {
 }
 
 /// Returns true if statement `s` unconditionally terminates the enclosing
-/// switch-clause with a `break` or `throw` statement (ignoring `break`s that
-/// belong to nested loops or nested switch statements).
-bool terminatesWithBreakOrThrow(const Stmt* s, unsigned depth = 0) {
+/// switch-clause with a `break` or `throw` statement (and, under MISRA C++:2023
+/// Rule 9-4-2, also permits C++17 `[[fallthrough]]` and `return` statements).
+bool terminatesWithBreakOrThrow(const Stmt* s,
+                                bool allowCxx17FallthroughAndReturn,
+                                unsigned depth = 0) {
     if (depth >= 128) return false;
+    if (allowCxx17FallthroughAndReturn && analysis::hasFallthroughAttr(s)) {
+        return true;
+    }
     s = unwrapLabelsAndImplicit(s);
     if (!s) return false;
 
     if (isa<BreakStmt>(s) || isa<CXXThrowExpr>(s)) {
         return true;
     }
+    if (allowCxx17FallthroughAndReturn &&
+        (isa<ReturnStmt>(s) || analysis::hasFallthroughAttr(s))) {
+        return true;
+    }
 
     if (const auto* cs = dyn_cast<CompoundStmt>(s)) {
         for (auto it = cs->body_rbegin(); it != cs->body_rend(); ++it) {
             if (!*it || isa<NullStmt>(*it)) continue;
-            return terminatesWithBreakOrThrow(*it, depth + 1);
+            return terminatesWithBreakOrThrow(*it, allowCxx17FallthroughAndReturn, depth + 1);
         }
         return false;
     }
 
     if (const auto* ifStmt = dyn_cast<IfStmt>(s)) {
         if (ifStmt->getThen() && ifStmt->getElse()) {
-            return terminatesWithBreakOrThrow(ifStmt->getThen(), depth + 1) &&
-                   terminatesWithBreakOrThrow(ifStmt->getElse(), depth + 1);
+            return terminatesWithBreakOrThrow(ifStmt->getThen(), allowCxx17FallthroughAndReturn, depth + 1) &&
+                   terminatesWithBreakOrThrow(ifStmt->getElse(), allowCxx17FallthroughAndReturn, depth + 1);
         }
         return false;
     }
@@ -65,7 +75,8 @@ bool terminatesWithBreakOrThrow(const Stmt* s, unsigned depth = 0) {
     return false;
 }
 
-bool switchHasNonCompliantClause(const SwitchStmt* sw) {
+bool switchHasNonCompliantClause(const SwitchStmt* sw,
+                                 bool allowCxx17FallthroughAndReturn) {
     if (!sw || !sw->getBody()) return false;
 
     const auto* compound = dyn_cast<CompoundStmt>(sw->getBody());
@@ -94,7 +105,7 @@ bool switchHasNonCompliantClause(const SwitchStmt* sw) {
             continue;
         }
         const Stmt* lastStmt = clauseStmts.back();
-        if (!terminatesWithBreakOrThrow(lastStmt)) {
+        if (!terminatesWithBreakOrThrow(lastStmt, allowCxx17FallthroughAndReturn)) {
             return true;
         }
     }
@@ -129,9 +140,15 @@ void Rule645::run(const MatchFinder::MatchResult& result) {
         return;
     }
 
-    if (switchHasNonCompliantClause(sw)) {
-        report(loc,
-               "Non-empty switch-clause does not terminate with an unconditional break or throw statement [MISRA-6-4-5]");
+    const bool is2023 = (getStandard() == MisraStandard::Cpp2023);
+    if (switchHasNonCompliantClause(sw, is2023)) {
+        if (is2023) {
+            report(loc,
+                   "Non-empty switch-clause does not terminate with break, throw, return, or [[fallthrough]] [MISRA2023-9-4-2]");
+        } else {
+            report(loc,
+                   "Non-empty switch-clause does not terminate with an unconditional break or throw statement [MISRA-6-4-5]");
+        }
     }
 }
 
