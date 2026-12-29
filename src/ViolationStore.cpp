@@ -803,11 +803,142 @@ void ViolationStore::setScannedFiles(const std::vector<std::string>& files) {
     }
 }
 
+std::string ViolationStore::healthStatusToString(FileHealthStatus status) {
+    switch (status) {
+        case FileHealthStatus::Clean:            return "clean";
+        case FileHealthStatus::ParseDegraded:    return "parse-degraded";
+        case FileHealthStatus::FailedOrTimedOut: return "failed-or-timed-out";
+    }
+    return "clean";
+}
+
 void ViolationStore::recordFileFailure(const std::string& file,
                                        const std::string& reason) {
     std::string canon = ProjectFileFilter::canonicalisePath(file);
+    std::string display = canon.empty() ? file : canon;
+    std::string norm = ProjectFileFilter::normalisePath(display);
     std::lock_guard<std::mutex> lock(mutex_);
-    failedFiles_.emplace_back(canon.empty() ? file : canon, reason);
+    failedFiles_.emplace_back(display, reason);
+
+    FileHealthRecord rec;
+    rec.file   = display;
+    rec.status = FileHealthStatus::FailedOrTimedOut;
+    rec.reason = reason;
+    if (!reason.empty()) {
+        rec.diagnostics.push_back(reason);
+    }
+    fileHealthByNormPath_[norm] = std::move(rec);
+}
+
+void ViolationStore::recordCleanFile(const std::string& file, size_t warningCount) {
+    std::string canon = ProjectFileFilter::canonicalisePath(file);
+    std::string display = canon.empty() ? file : canon;
+    std::string norm = ProjectFileFilter::normalisePath(display);
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Never downgrade an already recorded failure/degradation for the same file.
+    auto it = fileHealthByNormPath_.find(norm);
+    if (it != fileHealthByNormPath_.end() && it->second.status != FileHealthStatus::Clean) {
+        return;
+    }
+    FileHealthRecord rec;
+    rec.file         = display;
+    rec.status       = FileHealthStatus::Clean;
+    rec.reason       = "Parsed cleanly";
+    rec.errorCount   = 0;
+    rec.warningCount = warningCount;
+    fileHealthByNormPath_[norm] = std::move(rec);
+}
+
+void ViolationStore::recordParseDegradedFile(
+    const std::string& file,
+    size_t errorCount,
+    size_t warningCount,
+    const std::vector<std::string>& diagnostics) {
+    std::string canon = ProjectFileFilter::canonicalisePath(file);
+    std::string display = canon.empty() ? file : canon;
+    std::string norm = ProjectFileFilter::normalisePath(display);
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    FileHealthRecord rec;
+    rec.file         = display;
+    rec.status       = FileHealthStatus::ParseDegraded;
+    rec.errorCount   = errorCount > 0 ? errorCount : std::max<size_t>(1, diagnostics.size());
+    rec.warningCount = warningCount;
+    rec.reason       = std::to_string(rec.errorCount) + " Clang parse/semantic error(s) — findings gated, NOT analyzed";
+    rec.diagnostics  = diagnostics;
+    if (rec.diagnostics.empty()) {
+        rec.diagnostics.push_back(rec.reason);
+    }
+    fileHealthByNormPath_[norm] = std::move(rec);
+}
+
+ViolationStore::CoverageSummary ViolationStore::computeCoverageLocked() const {
+    CoverageSummary cov;
+    std::set<std::string> seenNorm;
+    std::vector<std::string> orderedNorms;
+    std::unordered_map<std::string, std::string> displayByNorm;
+
+    for (const auto& f : scannedFiles_) {
+        std::string norm = ProjectFileFilter::normalisePath(f);
+        if (seenNorm.insert(norm).second) {
+            orderedNorms.push_back(norm);
+            displayByNorm[norm] = f;
+        }
+    }
+    for (const auto& [norm, rec] : fileHealthByNormPath_) {
+        if (seenNorm.insert(norm).second) {
+            orderedNorms.push_back(norm);
+            displayByNorm[norm] = rec.file;
+        }
+    }
+
+    cov.totalFiles = orderedNorms.size();
+    for (const auto& norm : orderedNorms) {
+        auto it = fileHealthByNormPath_.find(norm);
+        FileHealthRecord rec;
+        if (it != fileHealthByNormPath_.end()) {
+            rec = it->second;
+        } else {
+            rec.file   = displayByNorm[norm];
+            rec.status = FileHealthStatus::Clean;
+            rec.reason = "Parsed cleanly";
+        }
+
+        if (rec.status == FileHealthStatus::ParseDegraded) {
+            ++cov.degradedFiles;
+            cov.degradedRecords.push_back(rec);
+            cov.notAnalyzedRecords.push_back(rec);
+        } else if (rec.status == FileHealthStatus::FailedOrTimedOut) {
+            ++cov.failedFiles;
+            cov.failedRecords.push_back(rec);
+            cov.notAnalyzedRecords.push_back(rec);
+        } else {
+            ++cov.analyzedFiles;
+        }
+        cov.allRecords.push_back(std::move(rec));
+    }
+    cov.notAnalyzedFiles = cov.degradedFiles + cov.failedFiles;
+    return cov;
+}
+
+std::vector<FileHealthRecord> ViolationStore::getFileHealthRecords() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return computeCoverageLocked().allRecords;
+}
+
+std::vector<FileHealthRecord> ViolationStore::getParseDegradedFiles() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return computeCoverageLocked().degradedRecords;
+}
+
+size_t ViolationStore::getAnalyzedFileCount() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return computeCoverageLocked().analyzedFiles;
+}
+
+size_t ViolationStore::getNotAnalyzedFileCount() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return computeCoverageLocked().notAnalyzedFiles;
 }
 
 void ViolationStore::setReportTag(const std::string& tag) {
@@ -1028,6 +1159,29 @@ bool ViolationStore::isFalsePositiveViolation(
 void ViolationStore::evaluateExclusionsAndPrecedence(
     std::vector<Violation>& vec,
     std::vector<ExcludedViolation>& excluded) const {
+    // Build the set of parse-degraded / failed-or-timed-out files so neither
+    // confirmed violations nor excluded findings can leak from unanalyzed TUs,
+    // keeping exclusions and precedence consistent with TU health gating.
+    std::unordered_set<std::string> gatedNormFiles;
+    for (const auto& [norm, rec] : fileHealthByNormPath_) {
+        if (rec.status != FileHealthStatus::Clean) {
+            gatedNormFiles.insert(norm);
+        }
+    }
+    for (const auto& [file, /*reason*/ _] : failedFiles_) {
+        gatedNormFiles.insert(ProjectFileFilter::normalisePath(file));
+    }
+
+    if (!gatedNormFiles.empty()) {
+        excluded.erase(
+            std::remove_if(excluded.begin(), excluded.end(),
+                           [&](const ExcludedViolation& ex) {
+                               return gatedNormFiles.count(
+                                          ProjectFileFilter::normalisePath(ex.violation.file)) > 0;
+                           }),
+            excluded.end());
+    }
+
     std::vector<Violation> confirmed;
     confirmed.reserve(vec.size());
 
@@ -1048,6 +1202,10 @@ void ViolationStore::evaluateExclusionsAndPrecedence(
     };
 
     for (const auto& v : vec) {
+        if (!gatedNormFiles.empty() &&
+            gatedNormFiles.count(ProjectFileFilter::normalisePath(v.file)) > 0) {
+            continue;
+        }
         std::string reason;
         if (isFalsePositiveViolation(v, &reason)) {
             addExcludedUnique(v, reason);
@@ -1345,6 +1503,8 @@ void ViolationStore::printReportFor(
     }
     os << "================================================================\n\n";
 
+    const CoverageSummary cov = computeCoverageLocked();
+
     // Scanned files.
     if (!scannedFiles_.empty()) {
         os << "Scanned files (" << scannedFiles_.size() << "):\n";
@@ -1354,8 +1514,38 @@ void ViolationStore::printReportFor(
         os << "\n";
     }
 
-    // Failed or timed-out files (if any).
-    if (!failedFiles_.empty()) {
+    // Coverage summary (always shown whenever files were scanned or classified).
+    if (cov.totalFiles > 0) {
+        os << "Analysis Coverage: " << cov.analyzedFiles << "/" << cov.totalFiles
+           << " file(s) analyzed cleanly";
+        if (cov.notAnalyzedFiles > 0) {
+            os << " (" << cov.degradedFiles << " parse-degraded, "
+               << cov.failedFiles << " failed/timed-out — INCOMPLETE; NOT CLEAN)";
+        }
+        os << "\n\n";
+    }
+
+    // Failed, timed-out, or parse-degraded files (unmissable Not Analyzed section).
+    if (cov.degradedFiles > 0) {
+        constexpr size_t kMaxDisplayedDiags = 5;
+        os << "Not Analyzed — Failed / Parse-Degraded files (" << cov.notAnalyzedFiles << "):\n";
+        for (const auto& rec : cov.notAnalyzedRecords) {
+            if (rec.status == FileHealthStatus::ParseDegraded) {
+                os << "  [PARSE-DEGRADED] " << rec.file << "  (" << rec.reason << ")\n";
+                size_t shown = std::min(rec.diagnostics.size(), kMaxDisplayedDiags);
+                for (size_t i = 0; i < shown; ++i) {
+                    os << "    - " << rec.diagnostics[i] << "\n";
+                }
+                if (rec.errorCount > shown) {
+                    os << "    ... (+" << (rec.errorCount - shown)
+                       << " more diagnostic(s))\n";
+                }
+            } else {
+                os << "  [FAILED / TIMED-OUT] " << rec.file << "  [" << rec.reason << "]\n";
+            }
+        }
+        os << "\n";
+    } else if (!failedFiles_.empty()) {
         os << "Failed / Timed-out files (" << failedFiles_.size() << "):\n";
         for (const auto& [file, reason] : failedFiles_) {
             os << "  " << file << "  [" << reason << "]\n";
@@ -1389,7 +1579,13 @@ void ViolationStore::printReportFor(
 
     // Section 1: Confirmed Findings (grouped by normalized file path).
     if (violations.empty()) {
-        os << "Confirmed Findings: No violations found.\n\n";
+        if (cov.notAnalyzedFiles > 0) {
+            os << "Confirmed Findings: 0 violations in analyzed files "
+               << "(INCOMPLETE — " << cov.notAnalyzedFiles << "/" << cov.totalFiles
+               << " file(s) NOT analyzed due to parse errors or failures; NOT CLEAN).\n\n";
+        } else {
+            os << "Confirmed Findings: No violations found.\n\n";
+        }
     } else {
         os << "Confirmed Findings — Violations (" << violations.size() << "):\n";
         os << std::string(72, '-') << "\n";
@@ -1487,7 +1683,13 @@ void ViolationStore::printReportFor(
     os << "\n  Total: " << violations.size() << " violation"
        << (violations.size() == 1 ? "" : "s")
        << " (" << excluded.size() << " excluded finding"
-       << (excluded.size() == 1 ? "" : "s") << ")\n";
+       << (excluded.size() == 1 ? "" : "s") << ")";
+    if (cov.notAnalyzedFiles > 0) {
+        os << " | Coverage: " << cov.analyzedFiles << "/" << cov.totalFiles
+           << " analyzed (" << cov.degradedFiles << " parse-degraded, "
+           << cov.failedFiles << " failed/timed-out — INCOMPLETE)";
+    }
+    os << "\n";
     os << "================================================================\n";
 }
 
@@ -1585,6 +1787,8 @@ std::string ViolationStore::renderJsonReport() const {
         countsByRule[v.ruleId]++;
     }
 
+    const CoverageSummary cov = computeCoverageLocked();
+
     std::ostringstream os;
     os << "{\n";
     os << "  \"tool\": \"misra_checker\",\n";
@@ -1593,8 +1797,13 @@ std::string ViolationStore::renderJsonReport() const {
     os << "  \"summary\": {\n";
     os << "    \"totalViolations\": " << violations.size() << ",\n";
     os << "    \"totalExcluded\": " << excluded.size() << ",\n";
-    os << "    \"scannedFileCount\": " << scannedFiles_.size() << ",\n";
-    os << "    \"failedFileCount\": " << failedFiles_.size() << ",\n";
+    os << "    \"scannedFileCount\": " << cov.totalFiles << ",\n";
+    os << "    \"analyzedFileCount\": " << cov.analyzedFiles << ",\n";
+    os << "    \"parseDegradedFileCount\": " << cov.degradedFiles << ",\n";
+    os << "    \"failedFileCount\": " << cov.failedFiles << ",\n";
+    os << "    \"notAnalyzedFileCount\": " << cov.notAnalyzedFiles << ",\n";
+    os << "    \"analysisComplete\": " << (cov.notAnalyzedFiles == 0 ? "true" : "false") << ",\n";
+    os << "    \"coverageRatio\": \"" << cov.analyzedFiles << "/" << cov.totalFiles << "\",\n";
     os << "    \"byRule\": {\n";
     size_t rIdx = 0;
     for (const auto& [ruleId, count] : countsByRule) {
@@ -1612,14 +1821,40 @@ std::string ViolationStore::renderJsonReport() const {
     if (!scannedFiles_.empty()) os << "\n  ";
     os << "],\n";
 
-    os << "  \"failedFiles\": [";
-    for (size_t i = 0; i < failedFiles_.size(); ++i) {
-        if (i > 0) os << ",";
-        os << "\n    {\"file\": \"" << escapeJson(failedFiles_[i].first)
-           << "\", \"reason\": \"" << escapeJson(failedFiles_[i].second) << "\"}";
-    }
-    if (!failedFiles_.empty()) os << "\n  ";
-    os << "],\n";
+    auto emitHealthArray = [&](const std::vector<FileHealthRecord>& recs) {
+        os << "[";
+        for (size_t i = 0; i < recs.size(); ++i) {
+            const auto& r = recs[i];
+            if (i > 0) os << ",";
+            os << "\n    {\n";
+            os << "      \"file\": \"" << escapeJson(r.file) << "\",\n";
+            os << "      \"status\": \"" << healthStatusToString(r.status) << "\",\n";
+            os << "      \"reason\": \"" << escapeJson(r.reason) << "\",\n";
+            os << "      \"errorCount\": " << r.errorCount << ",\n";
+            os << "      \"warningCount\": " << r.warningCount << ",\n";
+            os << "      \"diagnostics\": [";
+            for (size_t d = 0; d < r.diagnostics.size(); ++d) {
+                if (d > 0) os << ", ";
+                os << "\"" << escapeJson(r.diagnostics[d]) << "\"";
+            }
+            os << "]\n";
+            os << "    }";
+        }
+        if (!recs.empty()) os << "\n  ";
+        os << "]";
+    };
+
+    os << "  \"parseDegradedFiles\": ";
+    emitHealthArray(cov.degradedRecords);
+    os << ",\n";
+
+    os << "  \"failedFiles\": ";
+    emitHealthArray(cov.failedRecords);
+    os << ",\n";
+
+    os << "  \"fileHealth\": ";
+    emitHealthArray(cov.allRecords);
+    os << ",\n";
 
     os << "  \"violations\": [";
     for (size_t i = 0; i < violations.size(); ++i) {
@@ -1769,7 +2004,36 @@ std::string ViolationStore::renderSarifReport() const {
     }
 
     if (resCount > 0) os << "\n      ";
+    os << "],\n";
+
+    const CoverageSummary cov = computeCoverageLocked();
+    os << "      \"invocations\": [\n";
+    os << "        {\n";
+    os << "          \"executionSuccessful\": "
+       << (cov.notAnalyzedFiles == 0 ? "true" : "false") << ",\n";
+    os << "          \"toolExecutionNotifications\": [";
+    for (size_t i = 0; i < cov.notAnalyzedRecords.size(); ++i) {
+        const auto& rec = cov.notAnalyzedRecords[i];
+        std::string notifId = (rec.status == FileHealthStatus::ParseDegraded)
+                                  ? "MISRA-TU-PARSE-DEGRADED"
+                                  : "MISRA-TU-FAILED";
+        std::string msgText = "[" + healthStatusToString(rec.status) + "] " +
+                              rec.file + ": " + rec.reason;
+        size_t shown = std::min<size_t>(rec.diagnostics.size(), 3);
+        for (size_t d = 0; d < shown; ++d) {
+            msgText += " | " + rec.diagnostics[d];
+        }
+        if (i > 0) os << ",";
+        os << "\n            {\n";
+        os << "              \"descriptor\": { \"id\": \"" << notifId << "\" },\n";
+        os << "              \"level\": \"error\",\n";
+        os << "              \"message\": { \"text\": \"" << escapeJson(msgText) << "\" }\n";
+        os << "            }";
+    }
+    if (!cov.notAnalyzedRecords.empty()) os << "\n          ";
     os << "]\n";
+    os << "        }\n";
+    os << "      ]\n";
     os << "    }\n";
     os << "  ]\n";
     os << "}\n";
@@ -1868,6 +2132,7 @@ void ViolationStore::printHtmlReportFor(
     const std::string& plainTextReport,
     const std::vector<Violation>& violations,
     const std::vector<ExcludedViolation>& excluded) const {
+    const CoverageSummary cov = computeCoverageLocked();
     std::string dirName = escapeHtml(resolveDirectoryName(violations, excluded));
     os << "<!DOCTYPE html>\n"
        << "<html lang=\"en\">\n"
@@ -1878,8 +2143,50 @@ void ViolationStore::printHtmlReportFor(
        << "<body>\n"
        << "  <h1>Static Analysis for " << dirName << "</h1>\n"
        << "  <p>Total: " << violations.size() << " violations, "
-       << excluded.size() << " excluded findings</p>\n"
-       << "  <pre>" << escapeHtml(plainTextReport) << "</pre>\n"
+       << excluded.size() << " excluded findings</p>\n";
+    if (cov.totalFiles > 0) {
+        os << "  <p>Coverage: <strong>" << cov.analyzedFiles << "/" << cov.totalFiles
+           << "</strong> file(s) analyzed cleanly";
+        if (cov.notAnalyzedFiles > 0) {
+            os << " &mdash; <strong style=\"color:#b52b27;\">INCOMPLETE ("
+               << cov.degradedFiles << " parse-degraded, "
+               << cov.failedFiles << " failed/timed-out; NOT CLEAN)</strong>";
+        }
+        os << "</p>\n";
+    }
+    if (cov.notAnalyzedFiles > 0) {
+        constexpr size_t kMaxHtmlDiags = 5;
+        os << "  <div role=\"alert\" style=\"background:#fff3cd;border:2px solid #d9534f;"
+           << "color:#721c24;padding:12px 16px;margin:12px 0;font-family:sans-serif;\">\n"
+           << "    <strong>NOT ANALYZED (" << cov.notAnalyzedFiles << "/" << cov.totalFiles
+           << " file(s)):</strong> Findings from parse-degraded or failed translation units "
+           << "were gated and excluded from confirmed violations. Unanalyzed files must NOT "
+           << "be treated as clean.\n"
+           << "    <ul>\n";
+        for (const auto& rec : cov.notAnalyzedRecords) {
+            std::string badge = (rec.status == FileHealthStatus::ParseDegraded)
+                                    ? "[PARSE-DEGRADED]"
+                                    : "[FAILED / TIMED-OUT]";
+            os << "      <li><strong>" << badge << "</strong> "
+               << escapeHtml(rec.file) << " &mdash; " << escapeHtml(rec.reason);
+            if (!rec.diagnostics.empty()) {
+                os << "<ul>";
+                size_t shown = std::min(rec.diagnostics.size(), kMaxHtmlDiags);
+                for (size_t i = 0; i < shown; ++i) {
+                    os << "<li><code>" << escapeHtml(rec.diagnostics[i]) << "</code></li>";
+                }
+                if (rec.errorCount > shown) {
+                    os << "<li>... (+" << (rec.errorCount - shown)
+                       << " more diagnostic(s))</li>";
+                }
+                os << "</ul>";
+            }
+            os << "</li>\n";
+        }
+        os << "    </ul>\n"
+           << "  </div>\n";
+    }
+    os << "  <pre>" << escapeHtml(plainTextReport) << "</pre>\n"
        << "</body>\n"
        << "</html>\n";
 }

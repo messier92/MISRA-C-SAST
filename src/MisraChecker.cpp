@@ -2,7 +2,9 @@
 #include "rules/Rule16/PreprocessorTracker.h"
 
 #include "clang/ASTMatchers/ASTMatchFinder.h"
+#include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/CompilerInstance.h"
+#include "llvm/ADT/SmallString.h"
 
 #include <exception>
 #include <iostream>
@@ -14,14 +16,66 @@ namespace {
 std::mutex gConsoleMutex;
 } // namespace
 
+// ── TuDiagnosticConsumer ───────────────────────────────────────
+
+void TuDiagnosticConsumer::HandleDiagnostic(
+    clang::DiagnosticsEngine::Level diagLevel,
+    const clang::Diagnostic& info) {
+    clang::DiagnosticConsumer::HandleDiagnostic(diagLevel, info);
+
+    if (diagLevel == clang::DiagnosticsEngine::Warning) {
+        ++warningCount_;
+        return;
+    }
+
+    if (diagLevel >= clang::DiagnosticsEngine::Error) {
+        ++errorCount_;
+        if (errorDiagnostics_.size() < kMaxStoredDiagnostics) {
+            llvm::SmallString<256> msg;
+            info.FormatDiagnostic(msg);
+
+            std::string formatted;
+            if (info.hasSourceManager() && info.getLocation().isValid()) {
+                const clang::SourceManager& sm = info.getSourceManager();
+                clang::PresumedLoc ploc = sm.getPresumedLoc(info.getLocation());
+                if (ploc.isValid()) {
+                    formatted = std::string(ploc.getFilename()) + ":" +
+                                std::to_string(ploc.getLine()) + ":" +
+                                std::to_string(ploc.getColumn()) + ": ";
+                }
+            }
+            formatted += (diagLevel == clang::DiagnosticsEngine::Fatal)
+                             ? "fatal error: "
+                             : "error: ";
+            formatted += msg.str().str();
+            errorDiagnostics_.push_back(std::move(formatted));
+        }
+    }
+}
+
 // ── MisraConsumer ──────────────────────────────────────────────
 
 MisraConsumer::MisraConsumer(std::vector<std::unique_ptr<Rule>>& rules,
                              ViolationStore* store,
-                             GlobalSymbolDatabase* db)
-    : rules_(rules), store_(store), db_(db) {}
+                             GlobalSymbolDatabase* db,
+                             const TuDiagnosticConsumer* diagConsumer)
+    : rules_(rules), store_(store), db_(db), diagConsumer_(diagConsumer) {}
 
 void MisraConsumer::HandleTranslationUnit(clang::ASTContext& ctx) {
+    // Translation-unit health gate: if Clang reported any parse, preprocessor,
+    // or semantic error in this TU, types and AST subtrees are incomplete or
+    // opaque. Do NOT run rules or populate GlobalSymbolDatabase from a degraded
+    // AST; the per-file driver classifies the TU as parse-degraded and records
+    // its Clang diagnostics in the report.
+    const bool hasParseErrors =
+        (diagConsumer_ && diagConsumer_->hasErrors()) ||
+        ctx.getDiagnostics().hasErrorOccurred() ||
+        ctx.getDiagnostics().hasUncompilableErrorOccurred() ||
+        ctx.getDiagnostics().getNumErrors() > 0;
+    if (hasParseErrors) {
+        return;
+    }
+
     // Restrict AST traversal scope to declarations whose SourceLocation belongs
     // to the configured project root (including project .cpp, .c, .h files),
     // skipping .cxx and .hpp files as well as AST nodes from Qt installation
@@ -81,8 +135,9 @@ void MisraConsumer::HandleTranslationUnit(clang::ASTContext& ctx) {
 
 MisraChecker::MisraChecker(std::vector<std::unique_ptr<Rule>>& rules,
                            ViolationStore* store,
-                           GlobalSymbolDatabase* db)
-    : rules_(rules), store_(store), db_(db) {}
+                           GlobalSymbolDatabase* db,
+                           const TuDiagnosticConsumer* diagConsumer)
+    : rules_(rules), store_(store), db_(db), diagConsumer_(diagConsumer) {}
 
 std::unique_ptr<clang::ASTConsumer>
 MisraChecker::CreateASTConsumer(clang::CompilerInstance& ci,
@@ -91,13 +146,13 @@ MisraChecker::CreateASTConsumer(clang::CompilerInstance& ci,
         std::lock_guard<std::mutex> lock(gConsoleMutex);
         std::cout << "  Analyzing: " << file.str() << std::endl;
     }
-    // Demote fatal preprocessor errors (such as missing external/Qt #include files)
-    // to regular errors so Clang continues preprocessing subsequent #include "..."
-    // directives in the same translation unit.
+    // Demote fatal preprocessor errors (such as missing #include files) to
+    // regular errors so Clang can report additional diagnostics for the file;
+    // the TU health gate still catches every error and gates rule execution.
     ci.getDiagnostics().setFatalsAsError(true);
     ci.getPreprocessor().addPPCallbacks(
         std::make_unique<MisraPPCallbacks>(ci.getSourceManager(), store_));
-    return std::make_unique<MisraConsumer>(rules_, store_, db_);
+    return std::make_unique<MisraConsumer>(rules_, store_, db_, diagConsumer_);
 }
 
 // ── MisraActionFactory ─────────────────────────────────────────
@@ -105,11 +160,12 @@ MisraChecker::CreateASTConsumer(clang::CompilerInstance& ci,
 MisraActionFactory::MisraActionFactory(
     std::vector<std::unique_ptr<Rule>>& rules,
     ViolationStore* store,
-    GlobalSymbolDatabase* db)
-    : rules_(rules), store_(store), db_(db) {}
+    GlobalSymbolDatabase* db,
+    const TuDiagnosticConsumer* diagConsumer)
+    : rules_(rules), store_(store), db_(db), diagConsumer_(diagConsumer) {}
 
 std::unique_ptr<clang::FrontendAction> MisraActionFactory::create() {
-    return std::make_unique<MisraChecker>(rules_, store_, db_);
+    return std::make_unique<MisraChecker>(rules_, store_, db_, diagConsumer_);
 }
 
 } // namespace misra

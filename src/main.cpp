@@ -388,9 +388,12 @@ static void parseRuleIdList(const llvm::cl::list<std::string>& rawList,
 }
 
 struct FileAnalysisResult {
-    int         toolReturnCode = 0;
-    bool        crashed        = false;
-    std::string errorReason;
+    int                      toolReturnCode = 0;
+    bool                     crashed        = false;
+    std::string              errorReason;
+    size_t                   errorCount     = 0;
+    size_t                   warningCount   = 0;
+    std::vector<std::string> errorDiagnostics;
 };
 
 /// Analyze a single translation unit in isolation with its own ClangTool and
@@ -469,11 +472,17 @@ static FileAnalysisResult analyzeSingleFileIsolated(
                 return adjusted;
             });
 
-        misra::MisraActionFactory factory(localRules, store, db);
+        misra::TuDiagnosticConsumer diagConsumer;
+        tool->setDiagnosticConsumer(&diagConsumer);
+
+        misra::MisraActionFactory factory(localRules, store, db, &diagConsumer);
 
 #ifdef _WIN32
         unsigned long sehCode = 0;
         int rc = runToolWithSEH(tool.get(), &factory, &sehCode);
+        res.errorCount       = diagConsumer.getErrorCount();
+        res.warningCount     = diagConsumer.getWarningCount();
+        res.errorDiagnostics = diagConsumer.getErrorDiagnostics();
         if (rc == -999) {
             res.crashed = true;
             std::ostringstream oss;
@@ -488,7 +497,10 @@ static FileAnalysisResult analyzeSingleFileIsolated(
         }
         res.toolReturnCode = rc;
 #else
-        res.toolReturnCode = tool->run(&factory);
+        res.toolReturnCode   = tool->run(&factory);
+        res.errorCount       = diagConsumer.getErrorCount();
+        res.warningCount     = diagConsumer.getWarningCount();
+        res.errorDiagnostics = diagConsumer.getErrorDiagnostics();
 #endif
     } catch (const std::exception& ex) {
         res.crashed = true;
@@ -808,12 +820,21 @@ int main(int argc, const char** argv) {
                     std::lock_guard<std::mutex> lock(gLogMutex);
                     std::cerr << "  [CRASH/ERROR] " << file << ": " << res.errorReason
                               << " — continuing scan.\n";
-                } else if (res.toolReturnCode != 0) {
+                } else if (res.errorCount > 0 || res.toolReturnCode != 0) {
                     ++parseErrorCount;
+                    std::vector<std::string> diags = res.errorDiagnostics;
+                    if (diags.empty()) {
+                        diags.push_back("Clang frontend returned non-zero status (" +
+                                        std::to_string(res.toolReturnCode) + ")");
+                    }
+                    size_t reportedErrors = res.errorCount > 0 ? res.errorCount : diags.size();
+                    store.recordParseDegradedFile(file, reportedErrors, res.warningCount, diags);
                     std::lock_guard<std::mutex> lock(gLogMutex);
-                    std::cerr << "  [Warning] Clang returned non-zero ("
-                              << res.toolReturnCode << ") for " << file
-                              << " (continuing with partial AST).\n";
+                    std::cerr << "  [PARSE-DEGRADED] " << file << ": " << reportedErrors
+                              << " Clang error(s) — NOT analyzed (findings gated). First: "
+                              << diags.front() << "\n";
+                } else {
+                    store.recordCleanFile(file, res.warningCount);
                 }
             }
 
@@ -832,10 +853,10 @@ int main(int argc, const char** argv) {
     }
 
     if (parseErrorCount.load() > 0 || crashOrTimeoutCount.load() > 0) {
-        std::cerr << "\nScan Diagnostics: " << parseErrorCount.load()
-                  << " file(s) had parse warnings/errors, "
-                  << crashOrTimeoutCount.load()
-                  << " file(s) crashed or timed out.\n";
+        std::cerr << "\nScan Diagnostics: " << store.getAnalyzedFileCount() << "/"
+                  << sources.size() << " file(s) analyzed cleanly, "
+                  << parseErrorCount.load() << " parse-degraded (gated/not analyzed), "
+                  << crashOrTimeoutCount.load() << " crashed or timed out.\n";
     }
 
     // ── Project-level evaluation ───────────────────────────────
@@ -868,7 +889,17 @@ int main(int argc, const char** argv) {
 
     gEmergencyStore = nullptr;
 
-    int exitCode = (total > 0) ? 1 : 0;
+    // Exit code:
+    //   0 -> All scanned files parsed cleanly AND 0 confirmed violations.
+    //   1 -> One or more confirmed MISRA violations found.
+    //   2 -> 0 confirmed violations, but one or more files were NOT analyzed
+    //        (parse-degraded, crashed, or timed out — never reported as clean).
+    int exitCode = 0;
+    if (total > 0) {
+        exitCode = 1;
+    } else if (store.getNotAnalyzedFileCount() > 0) {
+        exitCode = 2;
+    }
     if (anyTimedOutThreadDetached.load()) {
         std::cout.flush();
         std::cerr.flush();

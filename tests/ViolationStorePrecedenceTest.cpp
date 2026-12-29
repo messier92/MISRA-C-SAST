@@ -1128,6 +1128,138 @@ void testDeviationGovernanceAndJsonSarifExport() {
     fs::remove_all(tempDir, ec);
 }
 
+/// 18. Test translation-unit health gate classification (Clean, ParseDegraded,
+///     FailedOrTimedOut), gating of both confirmed and excluded findings,
+///     coverage ratio, and distinct Not Analyzed reporting across text, HTML,
+///     JSON, and SARIF.
+void testTuHealthGateClassificationAndReporting() {
+    namespace fs = std::filesystem;
+    fs::path tempDir = fs::temp_directory_path() / "misra_tu_health_gate_unit_test";
+    std::error_code ec;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+
+    fs::path cleanFile    = tempDir / "clean.cpp";
+    fs::path degradedFile = tempDir / "broken.cpp";
+    fs::path failedFile   = tempDir / "timeout.cpp";
+    fs::path htmlOut      = tempDir / "health_report.html";
+
+    // Case A: Mixed scan — 1 clean file with findings, 1 parse-degraded file, 1 timed-out file.
+    {
+        ViolationStore store(tempDir.string());
+        store.registerRule("MISRA2023-8-2-5");
+        store.registerRule("MISRA2023-6-8-2");
+        store.setDefaultStandard(misra::MisraStandard::Cpp2023);
+        store.setScannedFiles({cleanFile.string(), degradedFile.string(), failedFile.string()});
+
+        store.recordCleanFile(cleanFile.string(), 0);
+        store.recordParseDegradedFile(
+            degradedFile.string(),
+            2,
+            0,
+            {"broken.cpp:4:10: error: 'missing.h' file not found",
+             "broken.cpp:8:5: error: unknown type name 'MissingType'"});
+        store.recordFileFailure(failedFile.string(), "Timed out after 60s");
+
+        // Add findings for ALL three files (including an excluded finding on degradedFile).
+        store.addViolation(makeViolation(cleanFile.string(), 10, 5, "MISRA2023-8-2-5",
+                                         "Use of reinterpret_cast [MISRA2023-8-2-5]"));
+        store.addViolation(makeViolation(cleanFile.string(), 10, 5, "MISRA2023-6-8-2",
+                                         "Returning local pointer [MISRA2023-6-8-2]"));
+        store.addViolation(makeViolation(degradedFile.string(), 12, 5, "MISRA2023-8-2-5",
+                                         "Artifact from broken AST [MISRA2023-8-2-5]"));
+        store.addExcludedViolation(
+            makeViolation(degradedFile.string(), 14, 5, "MISRA2023-8-2-5",
+                          "Excluded artifact from broken AST [MISRA2023-8-2-5]"),
+            "Documented deviation (MISRA2023-8-2-5): Should be gated too");
+        store.addViolation(makeViolation(failedFile.string(), 20, 5, "MISRA2023-8-2-5",
+                                         "Partial finding before timeout [MISRA2023-8-2-5]"));
+
+        REQUIRE(store.getAnalyzedFileCount() == 1);
+        REQUIRE(store.getNotAnalyzedFileCount() == 2);
+        REQUIRE(store.getParseDegradedFiles().size() == 1);
+        REQUIRE(store.getFileHealthRecords().size() == 3);
+
+        std::ostringstream capturedCout;
+        std::streambuf* oldBuf = std::cout.rdbuf(capturedCout.rdbuf());
+        size_t total = store.finalize(htmlOut.string());
+        std::cout.rdbuf(oldBuf);
+
+        // Only the clean file's finding survives (and Mandatory 6-8-2 beats Required 8-2-5 on line 10).
+        REQUIRE(total == 1);
+        REQUIRE(store.getViolations().size() == 1);
+        REQUIRE(store.getViolations()[0].ruleId == "MISRA2023-6-8-2");
+        REQUIRE(store.getExcludedViolations().empty());
+
+        std::string plainText = capturedCout.str();
+        REQUIRE(plainText.find("Analysis Coverage: 1/3 file(s) analyzed cleanly") != std::string::npos);
+        REQUIRE(plainText.find("Not Analyzed — Failed / Parse-Degraded files (2):") != std::string::npos);
+        REQUIRE(plainText.find("[PARSE-DEGRADED]") != std::string::npos);
+        REQUIRE(plainText.find("'missing.h' file not found") != std::string::npos);
+        REQUIRE(plainText.find("unknown type name 'MissingType'") != std::string::npos);
+        REQUIRE(plainText.find("[FAILED / TIMED-OUT]") != std::string::npos);
+        REQUIRE(plainText.find("Timed out after 60s") != std::string::npos);
+        REQUIRE(plainText.find("Artifact from broken AST") == std::string::npos);
+
+        // HTML must include the high-visibility NOT ANALYZED alert banner and coverage ratio.
+        std::ifstream htmlIn(htmlOut);
+        REQUIRE(htmlIn.is_open());
+        std::ostringstream htmlSs;
+        htmlSs << htmlIn.rdbuf();
+        std::string html = htmlSs.str();
+        REQUIRE(html.find("Coverage: <strong>1/3</strong>") != std::string::npos);
+        REQUIRE(html.find("role=\"alert\"") != std::string::npos);
+        REQUIRE(html.find("NOT ANALYZED (2/3 file(s)):") != std::string::npos);
+        REQUIRE(html.find("&#39;missing.h&#39;") != std::string::npos ||
+                html.find("'missing.h' file not found") != std::string::npos);
+
+        // JSON must expose coverage, analysisComplete=false, parseDegradedFiles, and fileHealth.
+        std::string jsonStr = store.renderJsonReport();
+        REQUIRE(jsonStr.find("\"analyzedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonStr.find("\"parseDegradedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonStr.find("\"failedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonStr.find("\"notAnalyzedFileCount\": 2") != std::string::npos);
+        REQUIRE(jsonStr.find("\"analysisComplete\": false") != std::string::npos);
+        REQUIRE(jsonStr.find("\"coverageRatio\": \"1/3\"") != std::string::npos);
+        REQUIRE(jsonStr.find("\"parseDegradedFiles\": [") != std::string::npos);
+        REQUIRE(jsonStr.find("\"status\": \"parse-degraded\"") != std::string::npos);
+        REQUIRE(jsonStr.find("'missing.h' file not found") != std::string::npos);
+
+        // SARIF 2.1.0 must mark executionSuccessful=false and include execution notifications.
+        std::string sarifStr = store.renderSarifReport();
+        REQUIRE(sarifStr.find("\"executionSuccessful\": false") != std::string::npos);
+        REQUIRE(sarifStr.find("MISRA-TU-PARSE-DEGRADED") != std::string::npos);
+        REQUIRE(sarifStr.find("MISRA-TU-FAILED") != std::string::npos);
+    }
+
+    // Case B: Only a parse-degraded file (0 confirmed violations) MUST NEVER read as clean!
+    {
+        ViolationStore store(tempDir.string());
+        store.registerRule("MISRA2023-8-2-5");
+        store.setDefaultStandard(misra::MisraStandard::Cpp2023);
+        store.setScannedFiles({degradedFile.string()});
+        store.recordParseDegradedFile(
+            degradedFile.string(), 1, 0,
+            {"broken.cpp:1:10: error: 'missing.h' file not found"});
+        store.addViolation(makeViolation(degradedFile.string(), 5, 1, "MISRA2023-8-2-5",
+                                         "Gated finding [MISRA2023-8-2-5]"));
+
+        std::ostringstream capturedCout;
+        std::streambuf* oldBuf = std::cout.rdbuf(capturedCout.rdbuf());
+        size_t total = store.finalize(htmlOut.string());
+        std::cout.rdbuf(oldBuf);
+
+        REQUIRE(total == 0);
+        std::string plainText = capturedCout.str();
+        REQUIRE(plainText.find("Confirmed Findings: No violations found.") == std::string::npos);
+        REQUIRE(plainText.find("INCOMPLETE") != std::string::npos);
+        REQUIRE(plainText.find("NOT CLEAN") != std::string::npos);
+        REQUIRE(plainText.find("Analysis Coverage: 0/1") != std::string::npos);
+    }
+
+    fs::remove_all(tempDir, ec);
+}
+
 } // namespace
 
 int main() {
@@ -1148,6 +1280,7 @@ int main() {
     testMisra2023MetadataPrecedenceAndNativeExclusions();
     testMisra2023Phase5RulesAndCrossTuEvaluation();
     testDeviationGovernanceAndJsonSarifExport();
+    testTuHealthGateClassificationAndReporting();
 
     std::cout << "All ViolationStore precedence tests passed successfully.\n";
     return 0;

@@ -38,6 +38,23 @@ struct ExcludedViolation {
     }
 };
 
+/// Health classification for each translation unit processed by misra_checker.
+enum class FileHealthStatus {
+    Clean,            // Parsed cleanly (0 Clang errors); findings are valid.
+    ParseDegraded,    // Clang reported >= 1 parse/semantic error; findings gated (not analyzed).
+    FailedOrTimedOut  // Worker crashed (SEH/exception) or timed out (not analyzed).
+};
+
+/// Per-file analysis health classification and captured diagnostics.
+struct FileHealthRecord {
+    std::string              file;
+    FileHealthStatus         status       = FileHealthStatus::Clean;
+    std::string              reason;
+    size_t                   errorCount   = 0;
+    size_t                   warningCount = 0;
+    std::vector<std::string> diagnostics;
+};
+
 /// Collects violations from all rules and all translation units,
 /// then prints a sorted plain-text report to the console and writes an HTML
 /// report to a .html file.
@@ -64,6 +81,19 @@ public:
 
     /// Record a file that failed, crashed, or timed out during analysis.
     void recordFileFailure(const std::string& file, const std::string& reason);
+
+    /// Record a file that parsed cleanly with zero Clang errors.
+    void recordCleanFile(const std::string& file, size_t warningCount = 0);
+
+    /// Record a file whose Clang parse/semantic step produced one or more errors.
+    /// Findings from parse-degraded files are gated and never reported as confirmed.
+    void recordParseDegradedFile(const std::string& file,
+                                 size_t errorCount,
+                                 size_t warningCount,
+                                 const std::vector<std::string>& diagnostics);
+
+    /// Convert a FileHealthStatus enum value to its canonical string label.
+    static std::string healthStatusToString(FileHealthStatus status);
 
     /// Set an optional tag for the report (e.g. timestamp, commit hash).
     void setReportTag(const std::string& tag);
@@ -158,6 +188,10 @@ public:
     const std::vector<std::pair<std::string, std::string>>& getFailedFiles() const {
         return failedFiles_;
     }
+    std::vector<FileHealthRecord> getFileHealthRecords() const;
+    std::vector<FileHealthRecord> getParseDegradedFiles() const;
+    size_t getAnalyzedFileCount() const;
+    size_t getNotAnalyzedFileCount() const;
     const ProjectFileFilter& getFilter() const { return filter_; }
     const std::string& getProjectRoot() const { return rawProjectRoot_; }
 
@@ -190,6 +224,21 @@ private:
     static bool writeFileAtomically(const std::string& outputPath,
                                     const std::string& content);
 
+    struct CoverageSummary {
+        size_t                        totalFiles       = 0;
+        size_t                        analyzedFiles    = 0;
+        size_t                        degradedFiles    = 0;
+        size_t                        failedFiles      = 0;
+        size_t                        notAnalyzedFiles = 0;
+        std::vector<FileHealthRecord> allRecords;
+        std::vector<FileHealthRecord> notAnalyzedRecords;
+        std::vector<FileHealthRecord> degradedRecords;
+        std::vector<FileHealthRecord> failedRecords;
+    };
+
+    /// Compute consistent coverage and health breakdown (caller must hold `mutex_`).
+    CoverageSummary computeCoverageLocked() const;
+
     mutable std::mutex                               mutex_;
     std::string                                      rawProjectRoot_;
     ProjectFileFilter                                filter_;
@@ -198,6 +247,7 @@ private:
     std::set<std::string>                            registeredRules_;
     std::vector<std::string>                         scannedFiles_;
     std::vector<std::pair<std::string, std::string>> failedFiles_;
+    std::map<std::string, FileHealthRecord>          fileHealthByNormPath_;
     std::string                                      reportTag_;
     MisraStandard                                    defaultStandard_ = MisraStandard::Cpp2008;
     bool                                             honorDeviations_ = true;

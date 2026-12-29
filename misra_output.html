@@ -6,7 +6,7 @@
 </head>
 <body>
   <h1>Static Analysis for tests</h1>
-  <p>Total: 191 violations, 0 excluded findings</p>
+  <p>Total: 275 violations, 0 excluded findings</p>
   <pre>================================================================
   MISRA C++:2008 / C++:2023 Static Analysis Report
   Tag: 2026-12-26 12:30:44
@@ -70,11 +70,15 @@ Scanned files (56):
   C:\Users\HanLo\Projects\misra\tests\Rule9\Rule933.cpp
   C:\Users\HanLo\Projects\misra\tests\Rule9\Rule951.cpp
 
-[122] MISRA C++ 2008 (MISRA2008)
+Failed / Timed-out files (2):
+  C:\Users\HanLo\Projects\misra\tests\Rule5\Rule506.cpp  [Hardware exception 0xC0000005 (ACCESS_VIOLATION)]
+  C:\Users\HanLo\Projects\misra\tests\Rule18\Rule1841.cpp  [Hardware exception 0xC0000005 (ACCESS_VIOLATION)]
+
+[187] MISRA C++ 2008 (MISRA2008)
 [0] Unreachable Code (MISRA 0-1-1)
-[1] Unused Defined Functions (MISRA 0-1-10)
+[34] Unused Defined Functions (MISRA 0-1-10)
 [2] Unused Variables (MISRA 0-1-3)
-[4] Unused Assignments (MISRA 0-1-6)
+[5] Unused Assignments (MISRA 0-1-6)
 [0] Ignored Return Values (MISRA 0-1-7)
 [4] Side-Effect-Free Functions (MISRA 0-1-8)
 [1] Dead Operations (MISRA 0-1-9)
@@ -86,35 +90,35 @@ Scanned files (56):
 [3] `#include` Directives Preceded Only by Preprocessor Directives or Comments (MISRA 16-0-1)
 [2] Parenthesization of Function-Like Macro Parameters (MISRA 16-0-6)
 [1] `#define` and `#ifndef` Directives Used Only for Include Guards (MISRA 16-2-1)
-[1] Dynamic Heap Memory Allocation Shall Not Be Used (MISRA 18-4-1)
+[6] Dynamic Heap Memory Allocation Shall Not Be Used (MISRA 18-4-1)
 [8] Typographically Unambiguous Identifiers (MISRA 2-10-1)
 [3] Identifier Hiding Across Nested Scopes (MISRA 2-10-2)
 [1] Unique `typedef` Identifiers (MISRA 2-10-3)
 [1] Unique Class, Union, or Enum Identifiers (MISRA 2-10-4)
 [0] Type vs. Object/Function Identifier in the Same Scope (MISRA 2-10-6)
-[0] Header File Inclusion Without ODR Violations (MISRA 3-1-1)
-[0] One Definition Rule Token-Diff Detection (MISRA 3-2-2)
-[0] Single-File Declaration of External Objects (MISRA 3-2-3)
-[0] Token-for-Token Identical Types Across Declarations (MISRA 3-9-1)
-[1] Implicit Integral Conversions Changing Signedness (MISRA 5-0-4)
+[4] Header File Inclusion Without ODR Violations (MISRA 3-1-1)
+[1] One Definition Rule Token-Diff Detection (MISRA 3-2-2)
+[3] Single-File Declaration of External Objects (MISRA 3-2-3)
+[1] Token-for-Token Identical Types Across Declarations (MISRA 3-9-1)
+[2] Implicit Integral Conversions Changing Signedness (MISRA 5-0-4)
 [1] Implicit Conversions Reducing Underlying Type Size (MISRA 5-0-6)
 [1] Explicit Conversions Widening a `cvalue` Expression (MISRA 5-0-8)
-[1] C-Style and Functional Notation Casts (MISRA 5-2-4)
-[1] Boolean Operands for `!`, `&amp;&amp;`, and `||` (MISRA 5-3-1)
-[0] Assignment Operators in Sub-Expressions (MISRA 6-2-1)
+[5] C-Style and Functional Notation Casts (MISRA 5-2-4)
+[2] Boolean Operands for `!`, `&amp;&amp;`, and `||` (MISRA 5-3-1)
+[1] Assignment Operators in Sub-Expressions (MISRA 6-2-1)
 [1] Unconditional `throw` or `break` Terminating Switch Clauses (MISRA 6-4-5)
-[0] Single Non-Floating Loop Counter in `for` Loops (MISRA 6-5-1)
+[2] Single Non-Floating Loop Counter in `for` Loops (MISRA 6-5-1)
 [6] Single Point of Exit at the End of a Function (MISRA 6-6-5)
-[25] Variables Not Modified Shall Be `const` Qualified (MISRA 7-1-1)
-[25] Global Namespace Declarations (MISRA 7-3-1)
-[0] `const` Member Functions Returning Non-`const` Pointers or References to Class Data (MISRA 9-3-1)
-[2] Member Functions That Can Be Made `static` or `const` (MISRA 9-3-3)
-[3] Unions Shall Not Be Used (MISRA 9-5-1)
+[26] Variables Not Modified Shall Be `const` Qualified (MISRA 7-1-1)
+[26] Global Namespace Declarations (MISRA 7-3-1)
+[1] `const` Member Functions Returning Non-`const` Pointers or References to Class Data (MISRA 9-3-1)
+[6] Member Functions That Can Be Made `static` or `const` (MISRA 9-3-3)
+[4] Unions Shall Not Be Used (MISRA 9-5-1)
 
-[69] MISRA C++ 2023 (MISRA2023) [Mandatory: 22, Required: 47]
+[88] MISRA C++ 2023 (MISRA2023) [Mandatory: 25, Required: 63]
 [3] No Unreachable Statements (MISRA C++:2023 0-0-1) [Required]
 [3] Non-Void Function Return Value Shall Be Used (MISRA C++:2023 0-1-2) [Required]
-[4] No Reading Value of Object Before Initialization (MISRA C++:2023 11-6-2) [Mandatory]
+[7] No Reading Value of Object Before Initialization (MISRA C++:2023 11-6-2) [Mandatory]
 [0] The `union` Keyword Shall Not Be Used (MISRA C++:2023 12-3-1) [Required]
 [3] Appropriate Use of `virtual`, `override`, and `final` Specifiers (MISRA C++:2023 13-3-1) [Required]
 [0] Class Type Exceptions Shall Be Caught by Reference (MISRA C++:2023 18-3-2) [Required]
@@ -128,9 +132,9 @@ Scanned files (56):
 [2] The Argument to `std::move` Shall Be a Non-`const` Lvalue (MISRA C++:2023 28-6-1) [Required]
 [2] An Object Shall Not Be Used While in a Potentially Moved-From State (MISRA C++:2023 28-6-3) [Required]
 [0] One Definition Rule Shall Not Be Violated (MISRA C++:2023 6-2-1) [Required]
-[0] All Declarations of a Variable or Function Shall Have the Same Type (MISRA C++:2023 6-2-2) [Required]
+[2] All Declarations of a Variable or Function Shall Have the Same Type (MISRA C++:2023 6-2-2) [Required]
 [3] Inner-Scope Variable Shall Not Hide Outer-Scope Variable (MISRA C++:2023 6-4-1) [Required]
-[4] Global Variables Shall Not Be Used (MISRA C++:2023 6-7-2) [Required]
+[15] Global Variables Shall Not Be Used (MISRA C++:2023 6-7-2) [Required]
 [7] No Returning Reference or Pointer to Local Automatic Variable (MISRA C++:2023 6-8-2) [Mandatory]
 [0] No Implicit Conversion to Type `bool` (MISRA C++:2023 7-0-2) [Required]
 [0] Appropriate Numeric Type Assignments and Conversions (MISRA C++:2023 7-0-6) [Required]
@@ -138,12 +142,12 @@ Scanned files (56):
 [2] Non-Transient Lambda Shall Not Implicitly Capture `this` (MISRA C++:2023 8-1-1) [Required]
 [1] No Copying Object or Subobject to Overlapping Object (MISRA C++:2023 8-18-1) [Mandatory]
 [0] C-Style and Functional Notation Casts Shall Not Be Used (MISRA C++:2023 8-2-2) [Required]
-[3] A Cast Shall Not Remove `const` or `volatile` Qualification (MISRA C++:2023 8-2-3) [Required]
-[3] `reinterpret_cast` Shall Not Be Used (MISRA C++:2023 8-2-5) [Required]
-[1] Appropriate Switch Statement Structure and Clause Termination (MISRA C++:2023 9-4-2) [Required]
+[4] A Cast Shall Not Remove `const` or `volatile` Qualification (MISRA C++:2023 8-2-3) [Required]
+[4] `reinterpret_cast` Shall Not Be Used (MISRA C++:2023 8-2-5) [Required]
+[2] Appropriate Switch Statement Structure and Clause Termination (MISRA C++:2023 9-4-2) [Required]
 [2] A Function Declared `[[noreturn]]` Shall Not Return (MISRA C++:2023 9-6-4) [Required]
 
-Confirmed Findings — Violations (191):
+Confirmed Findings — Violations (275):
 ------------------------------------------------------------------------
 C:\Users\HanLo\Projects\misra\tests\misra2023\Deviations\DeviationGovernance_2023.cpp
 12: Parameter 'ptr' is not modified and shall be const qualified [MISRA-7-1-1]
@@ -152,11 +156,19 @@ C:\Users\HanLo\Projects\misra\tests\misra2023\Deviations\DeviationGovernance_202
 18: Cast removes 'const' or 'volatile' qualification from pointed-to or referenced type [MISRA2023-8-2-3]
 22: Parameter 'ptr' is not modified and shall be const qualified [MISRA-7-1-1]
 23: Use of 'reinterpret_cast' is prohibited [MISRA2023-8-2-5]
+26: Function 'illegalMandatoryDeviation' is defined but never called [MISRA-0-1-10]
 28: Function returns a pointer to local automatic variable 'localVal' [MISRA2023-6-8-2]
 
 C:\Users\HanLo\Projects\misra\tests\misra2023\Mandatory\Compliant_Mandatory2023.cpp
+15: Function 'returnStaticPtr' is defined but never called [MISRA-0-1-10]
+20: Function 'returnByValue' is defined but never called [MISRA-0-1-10]
+25: Function 'returnByValueLambda' is defined but never called [MISRA-0-1-10]
 26: Variable 'localVal' is not modified and shall be const qualified [MISRA-7-1-1]
+30: Function 'throwAndCatchLocally' is defined but never called [MISRA-0-1-10]
+39: Function 'nonOverlappingCopies' is defined but never called [MISRA-0-1-10]
 40: Union declaration shall not be used [MISRA-9-5-1]
+53: Function 'definiteLocalInit' is defined but never called [MISRA-0-1-10]
+82: Function 'safeEnvAndLocaleUsage' is defined but never called [MISRA-0-1-10]
 83: Variable 'envHome' is not modified and shall be const qualified [MISRA-7-1-1]
 89: Variable 'envUser' is not modified and shall be const qualified [MISRA-7-1-1]
 95: Variable 'lc' is not modified and shall be const qualified [MISRA-7-1-1]
@@ -232,23 +244,30 @@ C:\Users\HanLo\Projects\misra\tests\misra2023\Mandatory\Rule8\Rule8181.cpp
 C:\Users\HanLo\Projects\misra\tests\misra2023\Required\CrossTU\CrossTU_A.cpp
 4: Variable 'matchingVersion' is declared in the global namespace [MISRA-7-3-1]
 5: Variable 'sharedCalibrationLimit' is declared in the global namespace [MISRA-7-3-1]
+11: Function 'useCrossTuA' is defined but never called [MISRA-0-1-10]
 
 C:\Users\HanLo\Projects\misra\tests\misra2023\Required\CrossTU\CrossTU_B.cpp
 4: Variable 'matchingVersion' is declared in the global namespace [MISRA-7-3-1]
-5: Variable 'sharedCalibrationLimit' is declared in the global namespace [MISRA-7-3-1]
+5: Declaration of 'sharedCalibrationLimit' has type 'const double', which differs from 'const int' declared at C:\Users\HanLo\Projects\misra\tests\misra2023\Required\CrossTU\CrossTU_A.cpp:5 [MISRA2023-6-2-2]
+7: Declaration of 'computeFrameCrc' has type 'double (double)', which differs from 'int (int)' declared at C:\Users\HanLo\Projects\misra\tests\misra2023\Required\CrossTU\CrossTU_A.cpp:7 [MISRA2023-6-2-2]
+11: Function 'useCrossTuB' is defined but never called [MISRA-0-1-10]
 
 C:\Users\HanLo\Projects\misra\tests\misra2023\Required\ModernCxx17_Compliant.cpp
+19: Function 'testNullPtrCompliant' is defined but never called [MISRA-0-1-10]
 20: Variable 'p' is not modified and shall be const qualified [MISRA-7-1-1]
 29: Variable 'total' is not modified and shall be const qualified [MISRA-7-1-1]
 50: Parameter 'mutablePtr' is not modified and shall be const qualified [MISRA-7-1-1]
 52: Explicit conversion increases the size of the underlying type of a cvalue expression [MISRA-5-0-8]
+57: Function 'safeNoReturn' is defined but never called [MISRA-0-1-10]
 79: Parameter 'text' is not modified and shall be const qualified [MISRA-7-1-1]
 82: Variable 'd' is not modified and shall be const qualified [MISRA-7-1-1]
+87: Function 'testSafeMoveAndReassign' is defined but never called [MISRA-0-1-10]
 91: Variable 'n1' is not modified and shall be const qualified [MISRA-7-1-1]
 100: Variable 'n2' is not modified and shall be const qualified [MISRA-7-1-1]
 
 C:\Users\HanLo\Projects\misra\tests\misra2023\Required\ModernCxx17_Noncompliant.cpp
 15: Global variable 'gMutableCounter' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+18: Function 'testNullPtrConstants' is defined but never called [MISRA-0-1-10]
 19: Use 'nullptr' instead of integer literal '0' or 'NULL' as a null-pointer-constant [MISRA2023-7-11-1]
 20: Use 'nullptr' instead of integer literal '0' or 'NULL' as a null-pointer-constant [MISRA2023-7-11-1]
 27: Member function 'makeCallback' can be declared const [MISRA-9-3-3]
@@ -260,7 +279,9 @@ C:\Users\HanLo\Projects\misra\tests\misra2023\Required\ModernCxx17_Noncompliant.
 43: Cast removes 'const' or 'volatile' qualification from pointed-to or referenced type [MISRA2023-8-2-3]
 48: Parameter 'ptr' is not modified and shall be const qualified [MISRA-7-1-1]
 49: Use of 'reinterpret_cast' is prohibited [MISRA2023-8-2-5]
+53: Function 'badNoReturnExplicit' is defined but never called [MISRA-0-1-10]
 55: Function 'badNoReturnExplicit' declared [[noreturn]] executes a return statement [MISRA2023-9-6-4]
+60: Function 'badNoReturnFalloff' is defined but never called [MISRA-0-1-10]
 64: Function 'badNoReturnFalloff' declared [[noreturn]] can reach the end of its body and return [MISRA2023-9-6-4]
 77: Overriding member function 'read' shall be declared with 'override' or 'final' [MISRA2023-13-3-1]
 78: Overriding member function 'write' shall not redundantly combine 'virtual' with 'override' or 'final' [MISRA2023-13-3-1]
@@ -270,37 +291,54 @@ C:\Users\HanLo\Projects\misra\tests\misra2023\Required\ModernCxx17_Noncompliant.
 85: Standard library function 'atol' from &lt;cstdlib&gt; shall not be used; prefer std::strtol/strtod or std::from_chars [MISRA2023-21-2-1]
 86: Standard library function 'atoll' from &lt;cstdlib&gt; shall not be used; prefer std::strtol/strtod or std::from_chars [MISRA2023-21-2-1]
 87: Standard library function 'atof' from &lt;cstdlib&gt; shall not be used; prefer std::strtol/strtod or std::from_chars [MISRA2023-21-2-1]
+92: Function 'testSystemCall' is defined but never called [MISRA-0-1-10]
 93: Standard library function 'system' from &lt;cstdlib&gt; shall not be used [MISRA2023-21-2-3]
+101: Function 'testBadStdMove' is defined but never called [MISRA-0-1-10]
 103: Argument to 'std::move' is const-qualified and will silently copy instead of move [MISRA2023-28-6-1]
 104: Argument to 'std::move' is not an lvalue; moving a temporary is redundant [MISRA2023-28-6-1]
+109: Function 'testUseAfterMove' is defined but never called [MISRA-0-1-10]
 112: Object 'src' is used while in a potentially moved-from state [MISRA2023-28-6-3]
 119: Object 'vec' is used while in a potentially moved-from state [MISRA2023-28-6-3]
 
 C:\Users\HanLo\Projects\misra\tests\misra2023\Required\Required2023_Compliant.cpp
+17: Function 'testReachableAndUsed' is defined but never called [MISRA-0-1-10]
 18: Variable 'saved' is initialized with a value that is never subsequently used. [MISRA-0-1-6]
+25: Function 'testNoShadowing' is defined but never called [MISRA-0-1-10]
 26: Variable 'localLevelVar' is not modified and shall be const qualified [MISRA-7-1-1]
+31: Function 'testExplicitBool' is defined but never called [MISRA-0-1-10]
 33: Function 'testExplicitBool' has multiple return statements [MISRA-6-6-5]
+39: Function 'testSafeConversions' is defined but never called [MISRA-0-1-10]
+47: Function 'testCxx17Switch' is defined but never called [MISRA-0-1-10]
 49: Non-empty switch-clause does not terminate with an unconditional break or throw statement [MISRA-6-4-5]
 57: Function 'testCxx17Switch' has multiple return statements [MISRA-6-6-5]
+67: Function 'testVariantInsteadOfUnion' is defined but never called [MISRA-0-1-10]
 85: Identifier 'flag_' is typographically ambiguous with 'flag' [MISRA-2-10-1]
+88: Function 'testCatchByConstRef' is defined but never called [MISRA-0-1-10]
 93: Function 'testCatchByConstRef' has multiple return statements [MISRA-6-6-5]
 
 C:\Users\HanLo\Projects\misra\tests\misra2023\Required\Required2023_Noncompliant.cpp
 9: Parameter 'x' in function-like macro 'BAD_DOUBLE' shall be enclosed in parentheses [MISRA-16-0-6]
+14: Function 'testUnreachable' is defined but never called [MISRA-0-1-10]
 15: Function 'testUnreachable' has multiple return statements [MISRA-6-6-5]
 16: Variable 'dead' is not modified and shall be const qualified [MISRA-7-1-1]
 17: Unreachable code detected. [MISRA2023-0-0-1]
 22: Function 'testIgnoredReturn' has void return type but no external side effects. [MISRA-0-1-8]
 23: Return value of non-void function call is ignored. [MISRA2023-0-1-2]
+28: Function 'testShadowing' is defined but never called [MISRA-0-1-10]
 29: Identifier 'outerCount' declared in an inner scope hides an identifier in an outer scope [MISRA2023-6-4-1]
+34: Function 'testBoolConversion' is defined but never called [MISRA-0-1-10]
 35: Operand of logical '!' operator does not have type bool [MISRA-5-3-1]
 36: Function 'testBoolConversion' has multiple return statements [MISRA-6-6-5]
+42: Function 'testNumericConversions' is defined but never called [MISRA-0-1-10]
 43: Implicit integral conversion changes signedness of underlying type [MISRA-5-0-4]
 44: Implicit conversion reduces the size of the underlying type [MISRA-5-0-6]
+49: Function 'testCStyleCast' is defined but never called [MISRA-0-1-10]
 50: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+55: Function 'testSwitchFallthrough' is defined but never called [MISRA-0-1-10]
 57: Non-empty switch-clause does not terminate with break, throw, return, or [[fallthrough]] [MISRA2023-9-4-2]
 59: Value assigned to 'out' is overwritten before being used. [MISRA-0-1-6]
 70: Union 'BadUnion' shall not be used [MISRA-9-5-1]
+77: Function 'testCatchByValue' is defined but never called [MISRA-0-1-10]
 80: Class type exception 'CustomError' shall be caught by reference [MISRA-15-3-5]
 82: Function 'testCatchByValue' has multiple return statements [MISRA-6-6-5]
 92: Destructor '~ThrowingDtor' shall not exit with an exception [MISRA-15-5-1]
@@ -378,4 +416,128 @@ C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1606.cpp
 9: Parameter 'x' in function-like macro 'abs' shall be enclosed in parentheses [MISRA-16-0-6]
 
 C:\Users\HanLo\Projects\misra\tests\Rule16\Rule1621.cpp
-15: #define directi
+15: #define directive used outside of include guard [MISRA-16-2-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule18\Rule1841.cpp
+15: Identifier 'ptr' declared in an inner scope hides an identifier in an outer scope [MISRA-2-10-2]
+24: Identifier 'ptr' declared in an inner scope hides an identifier in an outer scope [MISRA-2-10-2]
+39: Identifier 'ptr' declared in an inner scope hides an identifier in an outer scope [MISRA-2-10-2]
+44: Dynamic heap memory allocation using 'new' operator is prohibited [MISRA-18-4-1]
+46: Dynamic heap memory deallocation using 'delete' operator is prohibited [MISRA-18-4-1]
+50: Dynamic heap memory allocation using 'new[]' operator is prohibited [MISRA-18-4-1]
+52: Dynamic heap memory deallocation using 'delete[]' operator is prohibited [MISRA-18-4-1]
+56: Dynamic memory allocation function 'alloca' shall not be used [MISRA-18-4-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2101.cpp
+9: Identifier 'id1_num_val' is typographically ambiguous with 'id1_numval' [MISRA-2-10-1]
+12: Identifier 'id2_numVal' is typographically ambiguous with 'id2_numval' [MISRA-2-10-1]
+15: Identifier 'id3_Ivalue' is typographically ambiguous with 'id3_lvalue' [MISRA-2-10-1]
+18: Identifier 'id4_xy2' is typographically ambiguous with 'id4_xyZ' [MISRA-2-10-1]
+21: Identifier 'id5_zer0' is typographically ambiguous with 'id5_zerO' [MISRA-2-10-1]
+24: Identifier 'id6_m' is typographically ambiguous with 'id6_rn' [MISRA-2-10-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2102.cpp
+10: Global variable 'varInit' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+15: Identifier 'varInit' declared in an inner scope hides an identifier in an outer scope [MISRA2023-6-4-1]
+24: Identifier 'index' declared in an inner scope hides an identifier in an outer scope [MISRA2023-6-4-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2103.cpp
+11: Global variable 'WIDTH' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+19: Typedef name 'TYPE' shall be a unique identifier [MISRA-2-10-3]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2104.cpp
+18: Class, union or enum name 'floatVar' shall be a unique identifier [MISRA-2-10-4]
+
+C:\Users\HanLo\Projects\misra\tests\Rule2\Rule2106.cpp
+10: Global variable 'vector' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule311.h
+15: Function 'F3' defined or declared static in a header file violates the One Definition Rule [MISRA-3-1-1]
+28: Variable 'a' defined in a header file violates the One Definition Rule [MISRA-3-1-1]
+29: Global variable 'b' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+35: Variable 'e' is initialized with a value that is never subsequently used. [MISRA-0-1-6]
+36: Variable 'f' defined in a header file violates the One Definition Rule [MISRA-3-1-1]
+37: Function 'F6' defined or declared static in a header file violates the One Definition Rule [MISRA-3-1-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule322.cpp
+15: Multiple definitions of 'Packet' differ by at least one token [MISRA-3-2-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule323.cpp
+6: External object 'systemStatus' is declared in multiple files [MISRA-3-2-3]
+8: External object 'messageCount' is declared in multiple files [MISRA-3-2-3]
+12: External object 'Diagnostics::errorCode' is declared in multiple files [MISRA-3-2-3]
+17: Global variable 'processIdentifier' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule323.h
+11: Global variable 'systemStatus' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+12: Global variable 'messageCount' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+16: Global variable 'errorCode' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule3\Rule391.cpp
+8: Global variable 'map' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+9: Type of object 'map' ('intptr') is not token-for-token identical to previous declaration ('int *') [MISRA-3-9-1]
+11: Global variable 'table' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule504.cpp
+15: Object 'u8' may be read before its value has been set [MISRA2023-11-6-2]
+16: Implicit integral conversion changes signedness of underlying type [MISRA-5-0-4]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule508.cpp
+13: Object 'op1' may be read before its value has been set [MISRA2023-11-6-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule524.cpp
+36: Cast removes 'const' or 'volatile' qualification from pointed-to or referenced type [MISRA2023-8-2-3]
+38: Use of 'reinterpret_cast' is prohibited [MISRA2023-8-2-5]
+39: Object 'obj2' may be read before its value has been set [MISRA2023-11-6-2]
+52: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+54: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+55: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+56: C-style cast used; prefer static_cast, const_cast, or reinterpret_cast [MISRA-5-2-4]
+
+C:\Users\HanLo\Projects\misra\tests\Rule5\Rule531.cpp
+32: Operand of logical '&amp;&amp;' operator does not have type bool [MISRA-5-3-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule6\Rule621.cpp
+16: Assignment operator used in a sub-expression [MISRA-6-2-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule6\Rule645.cpp
+8: Global variable 'x' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+12: Non-empty switch-clause does not terminate with break, throw, return, or [[fallthrough]] [MISRA2023-9-4-2]
+
+C:\Users\HanLo\Projects\misra\tests\Rule6\Rule651.cpp
+20: For loop shall contain a single loop-counter which shall not have floating type [MISRA-6-5-1]
+30: For loop shall contain a single loop-counter which shall not have floating type [MISRA-6-5-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule7\Rule711.cpp
+12: Parameter 'str' is not modified and shall be const qualified [MISRA-7-1-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule7\Rule731.cpp
+8: Function 'foo' is declared in the global namespace [MISRA-7-3-1]
+9: Global variable 'var1' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+14: Global variable 'var2' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+20: Global variable 'var3' shall not be used; prefer local state or const/constexpr constants [MISRA2023-6-7-2]
+27: Function 'foo3' is declared in the global namespace [MISRA-7-3-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule9\Rule931.cpp
+15: Const member function 'getR' returns a non-const pointer or reference to class data [MISRA-9-3-1]
+
+C:\Users\HanLo\Projects\misra\tests\Rule9\Rule933.cpp
+19: Member function 'foo' can be declared const [MISRA-9-3-3]
+23: Member function 'foo2' can be declared const [MISRA-9-3-3]
+28: Member function 'foo3' can be declared static [MISRA-9-3-3]
+36: Member function 'getref' can be declared const [MISRA-9-3-3]
+
+C:\Users\HanLo\Projects\misra\tests\Rule9\Rule951.cpp
+8: Union 'Pi' shall not be used [MISRA-9-5-1]
+------------------------------------------------------------------------
+
+Excluded Findings (0):
+------------------------------------------------------------------------
+  None.
+------------------------------------------------------------------------
+
+  Total: 275 violations (0 excluded findings)
+================================================================
+</pre>
+</body>
+</html>

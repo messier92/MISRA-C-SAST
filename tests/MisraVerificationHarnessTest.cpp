@@ -245,7 +245,8 @@ int runCheckerCommand(const std::string& checkerExe, const std::string& args) {
 
 void verifySuiteAnnotations(const std::string& suiteName,
                             const fs::path& suiteDir,
-                            const std::vector<JsonFinding>& violations) {
+                            const std::vector<JsonFinding>& violations,
+                            const std::set<std::string>& expectedDegradedNormFiles = {}) {
     auto expected = collectNoncompliantAnnotations(suiteDir);
     REQUIRE(!expected.empty());
 
@@ -256,9 +257,15 @@ void verifySuiteAnnotations(const std::string& suiteName,
         actualByFile[norm][v.line].insert(v.ruleId);
     }
 
-    // 1. Every `// Noncompliant` line must be hit (with matching rule ID if specified).
+    // 1. Every `// Noncompliant` line in clean-parsing files must be hit;
+    //    parse-degraded files must have 0 confirmed violations.
+    size_t verifiedCleanAnnotations = 0;
     for (const auto& ann : expected) {
         std::string norm = misra::ProjectFileFilter::normalisePath(ann.file);
+        if (expectedDegradedNormFiles.count(norm) > 0) {
+            REQUIRE(actualByFile.count(norm) == 0 || actualByFile[norm].empty());
+            continue;
+        }
         auto fit = actualByFile.find(norm);
         if (fit == actualByFile.end() || fit->second.find(ann.line) == fit->second.end()) {
             std::cerr << "[" << suiteName << "] Missing expected violation at "
@@ -277,6 +284,7 @@ void verifySuiteAnnotations(const std::string& suiteName,
                 std::exit(1);
             }
         }
+        ++verifiedCleanAnnotations;
     }
 
     // 2. Every `*Compliant*.cpp` file in the suite must have 0 confirmed violations.
@@ -294,8 +302,8 @@ void verifySuiteAnnotations(const std::string& suiteName,
         }
     }
 
-    std::cout << "  [PASS] " << suiteName << ": verified " << expected.size()
-              << " annotated noncompliant line(s) and 0 violations in compliant files.\n";
+    std::cout << "  [PASS] " << suiteName << ": verified " << verifiedCleanAnnotations
+              << " annotated noncompliant line(s) in clean files and 0 violations in compliant files.\n";
 }
 
 } // namespace
@@ -332,11 +340,22 @@ int main() {
         verifyBalancedJson(sarifText);
 
         auto violations = parseJsonFindingsArray(jsonText, "violations");
-        verifySuiteAnnotations("MISRA2023-Mandatory", suiteDir, violations);
+        // Rule682.cpp contains intentional duplicate overloads differing only in return type
+        // (4 Clang errors), so the TU health gate classifies it as parse-degraded and gates
+        // its findings while all 5 clean-parsing Mandatory fixtures are verified normally.
+        fs::path rule682Path = suiteDir / "Rule6" / "Rule682.cpp";
+        std::string normRule682 = misra::ProjectFileFilter::normalisePath(
+            misra::ProjectFileFilter::canonicalisePath(rule682Path.string()));
+        verifySuiteAnnotations("MISRA2023-Mandatory", suiteDir, violations, {normRule682});
+
+        REQUIRE(jsonText.find("\"parseDegradedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonText.find("\"coverageRatio\": \"5/6\"") != std::string::npos);
+        REQUIRE(jsonText.find("cannot be overloaded") != std::string::npos);
 
         REQUIRE(sarifText.find("\"version\": \"2.1.0\"") != std::string::npos);
         REQUIRE(sarifText.find("sarif-2.1.0.json") != std::string::npos);
         REQUIRE(sarifText.find("\"level\": \"error\"") != std::string::npos);
+        REQUIRE(sarifText.find("MISRA-TU-PARSE-DEGRADED") != std::string::npos);
     }
 
     // 2. Verify MISRA C++:2023 Required suite (all 25 rules incl. Phase 5 & Cross-TU).
@@ -448,6 +467,90 @@ int main() {
         REQUIRE(ignoreExcluded.empty());
 
         std::cout << "  [PASS] MISRA2023-Deviations: governance, Mandatory rejection, SARIF suppressions, and --ignore-deviations verified.\n";
+    }
+
+    // 4. Verify Translation-Unit Health Gate fixtures (Clean TU vs Missing-Include Degraded TU).
+    {
+        fs::path hgDir    = srcRoot / "tests" / "HealthGate";
+        fs::path htmlOut  = tempDir / "health_gate.html";
+        fs::path jsonOut  = tempDir / "health_gate.json";
+        fs::path sarifOut = tempDir / "health_gate.sarif";
+
+        // (a) Combined directory scan: 1 clean TU + 1 missing-include degraded TU.
+        std::ostringstream args;
+        args << "\"" << hgDir.string() << "\""
+             << " --standard=2023"
+             << " --output=\"" << htmlOut.string() << "\""
+             << " --json=\"" << jsonOut.string() << "\""
+             << " --sarif=\"" << sarifOut.string() << "\"";
+        int rc = runCheckerCommand(checkerExe, args.str());
+        REQUIRE(rc == 1); // Confirmed violations from CleanTU_WithViolations.cpp.
+
+        std::string htmlText  = readFileText(htmlOut);
+        std::string jsonText  = readFileText(jsonOut);
+        std::string sarifText = readFileText(sarifOut);
+        verifyBalancedJson(jsonText);
+        verifyBalancedJson(sarifText);
+
+        auto violations = parseJsonFindingsArray(jsonText, "violations");
+        auto excluded   = parseJsonFindingsArray(jsonText, "excluded");
+
+        // CleanTU_WithViolations.cpp must report its 3 confirmed violations + 1 valid deviation;
+        // MissingInclude_Degraded.cpp must report 0 confirmed and 0 excluded findings!
+        REQUIRE(violations.size() == 3);
+        REQUIRE(excluded.size() == 1);
+
+        fs::path cleanPath    = hgDir / "CleanTU_WithViolations.cpp";
+        fs::path degradedPath = hgDir / "MissingInclude_Degraded.cpp";
+        std::string normDegraded = misra::ProjectFileFilter::normalisePath(
+            misra::ProjectFileFilter::canonicalisePath(degradedPath.string()));
+        verifySuiteAnnotations("HealthGate-Mixed", hgDir, violations, {normDegraded});
+
+        for (const auto& ex : excluded) {
+            REQUIRE(misra::ProjectFileFilter::normalisePath(ex.file) != normDegraded);
+        }
+
+        // JSON coverage & diagnostic details.
+        REQUIRE(jsonText.find("\"analyzedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonText.find("\"parseDegradedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonText.find("\"notAnalyzedFileCount\": 1") != std::string::npos);
+        REQUIRE(jsonText.find("\"analysisComplete\": false") != std::string::npos);
+        REQUIRE(jsonText.find("\"coverageRatio\": \"1/2\"") != std::string::npos);
+        REQUIRE(jsonText.find("nonexistent_external_sdk_header.h") != std::string::npos);
+
+        // HTML must visibly show coverage and the NOT ANALYZED alert with the missing header reason.
+        REQUIRE(htmlText.find("Coverage: <strong>1/2</strong>") != std::string::npos);
+        REQUIRE(htmlText.find("NOT ANALYZED (1/2 file(s)):") != std::string::npos);
+        REQUIRE(htmlText.find("nonexistent_external_sdk_header.h") != std::string::npos);
+
+        // SARIF 2.1.0 must mark executionSuccessful=false and report MISRA-TU-PARSE-DEGRADED.
+        REQUIRE(sarifText.find("\"executionSuccessful\": false") != std::string::npos);
+        REQUIRE(sarifText.find("MISRA-TU-PARSE-DEGRADED") != std::string::npos);
+
+        // (b) Standalone scan of the missing-include file alone: MUST NOT return exit code 0
+        //     and MUST NEVER display as clean!
+        fs::path soloHtml  = tempDir / "solo_degraded.html";
+        fs::path soloJson  = tempDir / "solo_degraded.json";
+        std::ostringstream soloArgs;
+        soloArgs << "\"" << degradedPath.string() << "\""
+                 << " --standard=2023"
+                 << " --output=\"" << soloHtml.string() << "\""
+                 << " --json=\"" << soloJson.string() << "\"";
+        int soloRc = runCheckerCommand(checkerExe, soloArgs.str());
+        REQUIRE(soloRc == 2); // Incomplete analysis exit code (never 0 = clean).
+
+        std::string soloHtmlText = readFileText(soloHtml);
+        std::string soloJsonText = readFileText(soloJson);
+        verifyBalancedJson(soloJsonText);
+        REQUIRE(soloJsonText.find("\"totalViolations\": 0") != std::string::npos);
+        REQUIRE(soloJsonText.find("\"totalExcluded\": 0") != std::string::npos);
+        REQUIRE(soloJsonText.find("\"coverageRatio\": \"0/1\"") != std::string::npos);
+        REQUIRE(soloJsonText.find("\"analysisComplete\": false") != std::string::npos);
+        REQUIRE(soloHtmlText.find("Confirmed Findings: No violations found.") == std::string::npos);
+        REQUIRE(soloHtmlText.find("NOT CLEAN") != std::string::npos);
+        REQUIRE(soloHtmlText.find("nonexistent_external_sdk_header.h") != std::string::npos);
+
+        std::cout << "  [PASS] HealthGate: clean TU reports violations, missing-include TU gated (0 findings) and clearly reported as Not Analyzed.\n";
     }
 
     fs::remove_all(tempDir, ec);
